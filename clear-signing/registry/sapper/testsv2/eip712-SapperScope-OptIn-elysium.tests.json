@@ -1,0 +1,53 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../eip712-SapperScope-OptIn-elysium.json",
+  "tests": [
+    {
+      "description": "Owner lets another account register its contract",
+      "data": {
+        "types": {
+          "EIP712Domain": [
+            { "name": "name", "type": "string" },
+            { "name": "version", "type": "string" },
+            { "name": "chainId", "type": "uint256" },
+            { "name": "verifyingContract", "type": "address" }
+          ],
+          "OptIn": [
+            { "name": "target", "type": "address" },
+            { "name": "chainId", "type": "uint64" },
+            { "name": "invariantsRoot", "type": "bytes32" },
+            { "name": "disclosureAddr", "type": "address" },
+            { "name": "client", "type": "address" },
+            { "name": "nonce", "type": "uint256" }
+          ]
+        },
+        "primaryType": "OptIn",
+        "domain": {
+          "name": "SapperScope",
+          "version": "1",
+          "chainId": 99901,
+          "verifyingContract": "0xf026480a540d7cB05Dad60f6d6b9925c37fa0023"
+        },
+        "message": {
+          "target": "0x51a240271AB8AB9f9a21C82d9a85396b704E164d",
+          "chainId": "99901",
+          "invariantsRoot": "0x491cc18715fdc9b92af15fea7f87a3f302dbe864d1c48747fd4dabe92d8f9c04",
+          "disclosureAddr": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+          "client": "0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF",
+          "nonce": "0"
+        }
+      },
+      "expected": {
+        "intent": "Allow contract registration",
+        "interpolatedIntent": "Let 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF register 0x51a240271AB8AB9f9a21C82d9a85396b704E164d",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x51a240271AB8AB9f9a21C82d9a85396b704E164d" },
+          { "label": "Registering account", "value": "0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF" },
+          { "label": "Disclosure address", "value": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
+          { "label": "Rules fingerprint", "value": "0x491cc18715fdc9b92af15fea7f87a3f302dbe864d1c48747fd4dabe92d8f9c04" }
+        ]
+      }
+    }
+  ]
+}

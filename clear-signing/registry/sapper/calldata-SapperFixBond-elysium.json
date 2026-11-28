@@ -1,0 +1,47 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperFixBond",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0xcfa143f55C71F5b2740C31A4dC03a61B5Fe92bB8" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Fix Bond",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:46:39Z" },
+    "constants": { "asset": "0xCf8d755428aD4000e3A173e0aa087c0df06e94B9" },
+    "enums": { "deadline": { "86400": "24 hours", "259200": "72 hours", "604800": "7 days" } }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "bond(uint256 amount,uint32 deadline)": {
+        "$id": "bond",
+        "intent": "Post fix bond",
+        "interpolatedIntent": "Bond {amount} on a fix promise",
+        "fields": [
+          { "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" },
+          { "path": "deadline", "label": "Fix Criticals within", "format": "enum", "params": { "$ref": "$.metadata.enums.deadline" } }
+        ]
+      },
+      "add(uint256 amount)": {
+        "$id": "add",
+        "intent": "Add to fix bond",
+        "interpolatedIntent": "Add {amount} to fix bond",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "requestExit()": {
+        "$id": "requestExit",
+        "intent": "Start fix bond exit",
+        "interpolatedIntent": "Start irreversible 14-day exit",
+        "fields": []
+      },
+      "withdraw()": { "$id": "withdraw", "intent": "Withdraw fix bond", "interpolatedIntent": "Withdraw fix bond after exit", "fields": [] },
+      "claimTokenRewards()": {
+        "$id": "claimTokenRewards",
+        "intent": "Claim holder rewards",
+        "interpolatedIntent": "Send holder rewards to owner",
+        "fields": []
+      }
+    }
+  }
+}

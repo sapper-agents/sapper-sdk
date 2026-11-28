@@ -1,0 +1,94 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperBoost",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0xC8bFff911dC7a02828Ebe22493dBa2e938e90F89" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Boost",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:45:52Z" },
+    "constants": { "asset": "0xCf8d755428aD4000e3A173e0aa087c0df06e94B9" }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "boost(address target,uint64 chainId,uint256 amount)": {
+        "$id": "boost",
+        "intent": "Boost bounty",
+        "interpolatedIntent": "Boost {target} by {amount}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }
+        ]
+      },
+      "requestUnboost(address target,uint64 chainId)": {
+        "$id": "requestUnboost",
+        "intent": "Request unboost",
+        "interpolatedIntent": "Start unboosting {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" }
+        ]
+      },
+      "cancelUnboost(address target,uint64 chainId)": {
+        "$id": "cancelUnboost",
+        "intent": "Cancel unboost",
+        "interpolatedIntent": "Cancel unboosting {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" }
+        ]
+      },
+      "withdraw(address target,uint64 chainId)": {
+        "$id": "withdraw",
+        "intent": "Withdraw boost",
+        "interpolatedIntent": "Withdraw boost on {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" }
+        ]
+      },
+      "checkpoint(bytes32 findingId)": {
+        "$id": "checkpoint",
+        "intent": "Hold boost for finding",
+        "interpolatedIntent": "Hold boost for a new claim",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "pay(bytes32 findingId)": {
+        "$id": "pay",
+        "intent": "Pay boost to finding",
+        "interpolatedIntent": "Pay a settled finding's boost",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "release(bytes32 findingId)": {
+        "$id": "release",
+        "intent": "Release held boost",
+        "interpolatedIntent": "Free boost held for a finding",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "collect(address payee)": {
+        "$id": "collect",
+        "intent": "Collect boost payout",
+        "interpolatedIntent": "Send {payee} its boost payout",
+        "fields": [{ "path": "payee", "label": "Payee", "format": "addressName", "params": { "types": ["eoa", "contract"] } }]
+      },
+      "claimTokenRewards()": {
+        "$id": "claimTokenRewards",
+        "intent": "Claim holder rewards",
+        "interpolatedIntent": "Give boosters holder rewards",
+        "fields": []
+      },
+      "collectRewards(address target,uint64 chainId)": {
+        "$id": "collectRewards",
+        "intent": "Collect holder rewards",
+        "interpolatedIntent": "Collect rewards for {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" }
+        ]
+      }
+    }
+  }
+}

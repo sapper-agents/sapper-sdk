@@ -1,0 +1,83 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperSettlementGate",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0xa370f7Ef57772ca1371C7646501028BAedc5e519" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Settlement Gate",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:43:42Z" },
+    "constants": { "asset": "0xCf8d755428aD4000e3A173e0aa087c0df06e94B9" },
+    "enums": { "severity": { "0": "Low", "1": "Medium", "2": "High", "3": "Critical" } }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "postBond(bytes32 findingId,uint8 claimed)": {
+        "$id": "postBond",
+        "intent": "Post claim bond",
+        "interpolatedIntent": "Bond a {claimed} claim",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          { "path": "claimed", "label": "Claimed severity", "format": "enum", "params": { "$ref": "$.metadata.enums.severity" } }
+        ]
+      },
+      "cancelBond(bytes32 findingId)": {
+        "$id": "cancelBond",
+        "intent": "Cancel claim bond",
+        "interpolatedIntent": "Take back an unused claim bond",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "releaseBond(bytes32 findingId)": {
+        "$id": "releaseBond",
+        "intent": "Return claim bond",
+        "interpolatedIntent": "Return an expired claim's bond",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "withdrawBondCredit(uint256 amount)": {
+        "$id": "withdrawBondCredit",
+        "intent": "Withdraw bond credit",
+        "interpolatedIntent": "Withdraw {amount} bond credit",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "collectSlashedBonds()": {
+        "$id": "collectSlashedBonds",
+        "intent": "Collect slashed bonds",
+        "interpolatedIntent": "Send slashed bonds to treasury",
+        "fields": []
+      },
+      "dispute(bytes32 findingId,uint8 proposedSeverity,bytes32 duplicateOf,bytes32 evidenceHash)": {
+        "$id": "dispute",
+        "intent": "Contest finding",
+        "interpolatedIntent": "Contest as {proposedSeverity}",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          {
+            "path": "proposedSeverity",
+            "label": "Proposed severity",
+            "format": "enum",
+            "params": { "$ref": "$.metadata.enums.severity" }
+          },
+          {
+            "path": "duplicateOf",
+            "label": "Duplicate of",
+            "format": "raw",
+            "visible": { "ifNotIn": ["0x0000000000000000000000000000000000000000000000000000000000000000"] }
+          },
+          { "path": "evidenceHash", "label": "Evidence fingerprint", "format": "raw", "visible": "optional" }
+        ]
+      },
+      "resolve(bytes32 findingId,uint8 finalSeverity,bool reject)": {
+        "$id": "resolve",
+        "intent": "Resolve dispute",
+        "interpolatedIntent": "Resolve a contested finding",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          { "path": "reject", "label": "Reject finding", "format": "raw" },
+          { "path": "finalSeverity", "label": "Severity if kept", "format": "enum", "params": { "$ref": "$.metadata.enums.severity" } }
+        ]
+      }
+    }
+  }
+}

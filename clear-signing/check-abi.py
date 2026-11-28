@@ -1,10 +1,12 @@
-"""Checks the descriptors and abi/4663.json against the contracts as sapper-contracts builds them.
+"""Checks the descriptors and abi/<chain>.json against the contracts as sapper-contracts builds them.
 
-    python3 check-abi.py <sapper-contracts checkout at v1.0.0, built with forge>
+    python3 check-abi.py 4663=<checkout at v1.0.0> 99901=<checkout at v2.0.0>
 
-Each descriptor's deployment has to be a contract in the checkout's deployments/4663.json, every function the
-descriptor formats has to be in abi/4663.json under that contract, and abi/4663.json has to list exactly the functions
-of each contract it names as the checkout's build has them.
+Each checkout is built with forge and holds its chain's deployment record: deployments/<chain>.json, with any
+deployments/<chain>.<part>.json beside it. Every chain with an abi/<chain>.json needs one. Each descriptor's deployment
+has to be a contract in its chain's record, every function the descriptor formats has to be in abi/<chain>.json under
+that contract, and abi/<chain>.json has to list exactly the functions of each contract it names as that chain's build
+has them.
 """
 
 import json
@@ -76,10 +78,22 @@ def functions(abi: list[dict]) -> list[str]:
     return sorted(lines)
 
 
-def main(contracts: Path) -> int:
-    deployed = json.loads((contracts / "deployments" / "4663.json").read_text())
-    names = {address.lower(): name for name, address in deployed.items() if name.startswith("Sapper") and isinstance(address, str)}
-    kept = json.loads((here / "abi" / "4663.json").read_text())
+def deployed(contracts: Path, chain: int) -> dict[str, str]:
+    """The Sapper contracts in a checkout's record of the deployment on `chain`, by lowercase address."""
+    record = contracts / "deployments" / f"{chain}.json"
+    if not record.exists():
+        sys.exit(f"{record} does not exist: the checkout for chain {chain} needs its deployment record")
+    return {
+        address.lower(): name
+        for path in [record, *sorted(record.parent.glob(f"{chain}.*.json"))]
+        for name, address in json.loads(path.read_text()).items()
+        if name.startswith("Sapper") and isinstance(address, str)
+    }
+
+
+def main(builds: dict[int, Path]) -> int:
+    kept = {chain: json.loads((here / "abi" / f"{chain}.json").read_text()) for chain in builds}
+    names = {chain: deployed(contracts, chain) for chain, contracts in builds.items()}
     problems = 0
 
     def report(subject: str, found: list[str], ok: str) -> None:
@@ -87,39 +101,54 @@ def main(contracts: Path) -> int:
         problems += len(found)
         print(f"{subject}: {ok}" if not found else "\n".join(f"{subject}: {f}" for f in found), file=sys.stderr if found else sys.stdout)
 
-    for name, lines in kept.items():
-        artifact = contracts / "out" / f"{name}.sol" / f"{name}.json"
-        if not artifact.exists():
-            report(f"abi/4663.json {name}", [f"not in the build at {contracts}"], "")
-            continue
-        built = functions(json.loads(artifact.read_text())["abi"])
-        found = [f"lacks `{line}`" for line in built if line not in lines] + [f"has `{line}`, which the build does not" for line in lines if line not in built]
-        if not found and lines != built:
-            found = ["is not in the order the build's functions sort in"]
-        report(f"abi/4663.json {name}", found, f"matches the build's {len(built)} functions")
+    for chain, contracts in builds.items():
+        for name, lines in kept[chain].items():
+            artifact = contracts / "out" / f"{name}.sol" / f"{name}.json"
+            if not artifact.exists():
+                report(f"abi/{chain}.json {name}", [f"not in the build at {contracts}"], "")
+                continue
+            built = functions(json.loads(artifact.read_text())["abi"])
+            found = [f"lacks `{line}`" for line in built if line not in lines] + [f"has `{line}`, which the build does not" for line in lines if line not in built]
+            if not found and lines != built:
+                found = ["is not in the order the build's functions sort in"]
+            report(f"abi/{chain}.json {name}", found, f"matches the build's {len(built)} functions")
 
     for path in sorted((here / "registry" / "sapper").glob("*.json")):
         descriptor = json.loads(path.read_text())
         context = descriptor["context"].get("contract") or descriptor["context"]["eip712"]
-        found, described = [], []
+        found, described, chains = [], [], set()
         for deployment in context["deployments"]:
-            name = names.get(deployment["address"].lower()) if deployment["chainId"] == 4663 else None
-            if name is None:
-                found.append(f"{deployment['address']} on chain {deployment['chainId']} is not a contract in deployments/4663.json")
-            elif name not in kept:
-                found.append(f"{deployment['address']} is {name}, which abi/4663.json does not list")
+            chain = deployment["chainId"]
+            name = names.get(chain, {}).get(deployment["address"].lower())
+            if chain not in builds:
+                found.append(f"{deployment['address']} is on chain {chain}, which has no build to check against")
+            elif name is None:
+                found.append(f"{deployment['address']} on chain {chain} is not a contract in deployments/{chain}.json")
+            elif name not in kept[chain]:
+                found.append(f"{deployment['address']} is {name}, which abi/{chain}.json does not list")
             else:
                 described.append(name)
+                chains.add(chain)
                 if "contract" in descriptor["context"]:
-                    known = {signature(line) for line in kept[name]}
+                    known = {signature(line) for line in kept[chain][name]}
                     found += [f"{signature(key)} is not a function of {name}" for key in descriptor["display"]["formats"] if signature(key) not in known]
         formats = len(descriptor["display"]["formats"])
-        report(path.name, found, f"{', '.join(described)}, {formats} formats, each a function in abi/4663.json" if "contract" in descriptor["context"] else f"domain contract {', '.join(described)}")
+        abis = ", ".join(f"abi/{chain}.json" for chain in sorted(chains))
+        report(path.name, found, f"{', '.join(described)}, {formats} formats, each a function in {abis}" if "contract" in descriptor["context"] else f"domain contract {', '.join(described)}")
 
     return 1 if problems else 0
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
+def builds(args: list[str]) -> dict[int, Path]:
+    pairs = dict(arg.split("=", 1) for arg in args if "=" in arg)
+    if len(pairs) != len(args) or not all(chain.isdigit() for chain in pairs):
         sys.exit(__doc__)
-    sys.exit(main(Path(sys.argv[1])))
+    given = {int(chain): Path(path) for chain, path in pairs.items()}
+    missing = sorted({int(p.stem) for p in (here / "abi").glob("*.json")} - set(given))
+    if missing:
+        sys.exit(f"no build given for chain {', '.join(map(str, missing))}\n{__doc__}")
+    return given
+
+
+if __name__ == "__main__":
+    sys.exit(main(builds(sys.argv[1:])))
