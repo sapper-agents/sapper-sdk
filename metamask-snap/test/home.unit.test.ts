@@ -80,7 +80,12 @@ describe('the home chain of this build', () => {
   });
 
   it('has no stale generated file', () => {
-    expect(sync('--check')).toBe('');
+    expect(sync('--check')).toMatch(/^up to date for .+ \(\d+\), from .+\n$/u);
+  });
+
+  it('prints its usage for --help and refuses an option it does not take', () => {
+    expect(sync('--help')).toContain('node scripts/sync-deployment.mjs --check');
+    expect(() => sync('--chek')).toThrow(/unknown option --chek\. Run node scripts\/sync-deployment\.mjs --help\./u);
   });
 
   it('carries the facts of its chain', () => {
