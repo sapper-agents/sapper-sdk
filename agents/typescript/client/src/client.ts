@@ -129,6 +129,7 @@ export type DisclosureKey = { publicKey: string; secretKey: Uint8Array };
 
 export type SapperErrorCode =
   | "invalid_address"
+  | "invalid_rules"
   | "already_watched"
   | "price_too_high"
   | "no_lane"

@@ -4,6 +4,8 @@ import { SapperClient, type SapperSigner } from "./client.js";
 import { argDescriptions, cleanRules, descriptions, errorText, orderOutput, resultOutput, statusOutput } from "./tools.js";
 
 const contract = z.string().regex(/^0x[0-9a-fA-F]{40}$/).describe(argDescriptions.contract);
+// The SDK leaves length limits out of the schema the model sees and answers input that breaks one with a bare error,
+// so cleanRules applies RULE_LIMITS and says which rule is too large.
 const operand = z.union([z.object({ call: z.object({ target: z.string(), fn: z.string(), args: z.array(z.string()) }) }), z.object({ const: z.string() })]);
 const rule = z.object({
   id: z.string().describe("Lowercase id, for example assets-floor"),

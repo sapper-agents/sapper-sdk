@@ -92,3 +92,13 @@ test("a bad setting stops the agent at startup, and the provider never throws", 
   runtime.setSetting("SAPPER_LANE", "usdt");
   expect(await runtime.providers.find((p) => p.name === "SAPPER_WATCH_STATUS")!.get(runtime, message(`is ${VAULT} watched?`), {} as never)).toEqual({ text: "" });
 });
+
+test("rules past a scan's limits are refused before anything is signed", async () => {
+  const api = fakeApi({ controllers: { [VAULT]: owner.address } });
+  const { runtime, action, callback, message } = await agent(api, { SAPPER_PRIVATE_KEY: vectors.privateKey });
+  const rule = { id: "assets-floor", description: "Assets stay above 12 ETH", lhs: { call: { target: VAULT, fn: "totalAssets() view returns (uint256)", args: [] } }, op: ">=", rhs: { const: "1" } };
+  const out = await action("SAPPER_SCAN_CONTRACT").handler(runtime, message(`scan ${VAULT}`), undefined, { parameters: { contract: VAULT, rules: Array.from({ length: 33 }, () => rule) } }, callback);
+  expect(out).toMatchObject({ success: false, data: { code: "invalid_rules" } });
+  expect(out.text).toContain("A scan takes at most 32 rules");
+  expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+});

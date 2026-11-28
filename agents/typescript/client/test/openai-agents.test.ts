@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { RunContext } from "@openai/agents";
 import { privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
-import { SapperClient, signerFromAccount } from "../src/index.js";
+import { cleanRules, SapperClient, signerFromAccount } from "../src/index.js";
 import { sapperTools } from "../src/openai-agents.js";
 import vectors from "../../../test-vectors.json" with { type: "json" };
 import { fakeApi } from "./fake-api.js";
@@ -53,4 +53,23 @@ test("tools run through the SDK's invoke path and keep finding detail out", asyn
 
   const refused = await scan.invoke(ctx, JSON.stringify({ contract: "0x00000000000000000000000000000000000000aa", rules: null, scanTime: null }));
   expect(refused).toContain("Only the contract's owner, admin or default admin");
+});
+
+test("rules from the model are capped as the operator kit's rule schema caps them", async () => {
+  const rule = { id: "assets-floor", description: "Assets stay above 12 ETH", lhs: { call: { target: VAULT, fn: "totalAssets() view returns (uint256)", args: [] } }, op: ">=" as const, rhs: { const: "12000000000000000000" }, severity: null };
+  expect(cleanRules([rule])).toHaveLength(1);
+  for (const [rules, said] of [
+    [Array.from({ length: 33 }, () => rule), "at most 32 rules"],
+    [[{ ...rule, description: "x".repeat(241) }], "Rule 1 is outside what a scan takes"],
+    [[rule, { ...rule, lhs: { call: { ...rule.lhs.call, args: Array.from({ length: 17 }, () => "1") } } }], "Rule 2 is outside"],
+    [[{ ...rule, rhs: { const: "1".repeat(79) } }], "Rule 1 is outside"],
+  ] as const) {
+    expect(() => cleanRules(rules as never)).toThrow(said);
+  }
+
+  const api = fakeApi({ controllers: { [VAULT]: owner.address } });
+  const [, , scan] = sapperTools({ client: new SapperClient({ apiUrl: "https://api.test", fetch: api.fetch }), signer: signerFromAccount(owner) }) as any[];
+  const out = await scan.invoke(new RunContext(), JSON.stringify({ contract: VAULT, rules: [{ ...rule, description: "x".repeat(241) }], scanTime: null }));
+  expect(out).toBe("Sapper: Rule 1 is outside what a scan takes: a lowercase id of 2 to 64 characters, a description of 4 to 240, a contract address, a function of at most 256 characters with up to 16 arguments, and whole-number constants. Nothing was signed.");
+  expect(api.calls.some((c) => c.method === "POST")).toBe(false);
 });

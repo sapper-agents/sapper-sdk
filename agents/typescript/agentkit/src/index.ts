@@ -6,6 +6,7 @@ import {
   errorText,
   orderOutput,
   resultOutput,
+  RULE_LIMITS as L,
   SapperClient,
   SapperError,
   statusOutput,
@@ -17,14 +18,15 @@ import { getAddress } from "viem";
 import { z } from "zod";
 
 const contract = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a contract address").describe(argDescriptions.contract);
-const operand = z.union([z.object({ call: z.object({ target: z.string(), fn: z.string(), args: z.array(z.string()).optional() }) }), z.object({ const: z.string() })]);
+const operand = z.union([z.object({ call: z.object({ target: z.string().regex(L.target), fn: z.string().regex(L.fn), args: z.array(z.string().regex(L.arg)).max(L.args).optional() }) }), z.object({ const: z.string().regex(L.value) })]);
 
 export const CheckContractStatusSchema = z.object({ contract, chainId: z.number().int().positive().optional().describe(argDescriptions.chainId) });
 
 export const ScanContractSchema = z.object({
   contract,
   rules: z
-    .array(z.object({ id: z.string(), description: z.string(), lhs: operand, op: z.enum(["==", "!=", ">=", "<=", ">", "<"]), rhs: operand, severity: z.enum(["Critical", "High", "Medium", "Low"]).optional() }))
+    .array(z.object({ id: z.string().regex(L.id), description: z.string().regex(L.description), lhs: operand, op: z.enum(["==", "!=", ">=", "<=", ">", "<"]), rhs: operand, severity: z.enum(["Critical", "High", "Medium", "Low"]).optional() }))
+    .max(L.rules)
     .optional()
     .describe(argDescriptions.rules),
   scanTime: z.boolean().optional().describe(argDescriptions.scanTime),

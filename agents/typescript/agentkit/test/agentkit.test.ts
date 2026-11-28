@@ -5,7 +5,7 @@ import { createWalletClient, defineChain, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import vectors from "../../../test-vectors.json" with { type: "json" };
 import { fakeApi } from "../../client/test/fake-api.js";
-import { openReport, sapperActionProvider } from "../src/index.js";
+import { openReport, sapperActionProvider, ScanContractSchema } from "../src/index.js";
 
 const robinhood = defineChain({ id: 4663, name: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: ["http://127.0.0.1:1"] } } });
 const account = privateKeyToAccount(vectors.privateKey as Hex);
@@ -88,4 +88,12 @@ test("an approval that is not Permit2 for exactly the payment never reaches the 
   expect(out).toContain("so nothing was sent");
   expect(sent).toBe(0);
   expect(api.orders.size).toBe(0);
+});
+
+test("the scan schema caps the rules a model passes", () => {
+  const rule = { id: "assets-floor", description: "Assets stay above 12 ETH", lhs: { call: { target: VAULT, fn: "totalAssets() view returns (uint256)" } }, op: ">=", rhs: { const: "1" } };
+  expect(ScanContractSchema.safeParse({ contract: VAULT, rules: [rule] }).success).toBe(true);
+  expect(ScanContractSchema.safeParse({ contract: VAULT, rules: Array.from({ length: 33 }, () => rule) }).success).toBe(false);
+  expect(ScanContractSchema.safeParse({ contract: VAULT, rules: [{ ...rule, description: "x".repeat(241) }] }).success).toBe(false);
+  expect(ScanContractSchema.safeParse({ contract: VAULT, rules: [{ ...rule, id: "Assets Floor" }] }).success).toBe(false);
 });
