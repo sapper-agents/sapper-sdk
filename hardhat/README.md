@@ -8,15 +8,29 @@ Your terminal shows the outcome and how many confirmed findings there are at eac
 
 Works with Hardhat 3.8 or later.
 
-**Availability.** The preflight API this plugin calls, and the console's CI tokens, open with Sapper's Elysium release. The plugin is not on npm yet.
+**Availability.** The preflight API this plugin calls, and the console's CI tokens, open with Sapper's Elysium release. Until then the task prints a notice that preflight checks are not open yet and exits with 0.
+
+## Install from a clone
+
+The plugin is not on npm yet. Pack it from this repository with Node 22.10 or later and [Bun](https://bun.sh), which builds it:
+
+```sh
+git clone https://github.com/sapper-agents/sapper-sdk.git
+cd sapper-sdk/hardhat && npm ci
+npm pack    # builds dist/ and writes sapper-agents-hardhat-sapper-0.2.0.tgz
+```
+
+Then install the tarball in your Hardhat project:
+
+```sh
+npm install --save-dev /path/to/sapper-sdk/hardhat/sapper-agents-hardhat-sapper-0.2.0.tgz
+```
+
+Install the tarball, not the folder: `npm install /path/to/sapper-sdk/hardhat` links the folder, and Hardhat then stops with `ERR_MODULE_NOT_FOUND` until its `dist/` is built.
 
 ## Quick start
 
-```sh
-npm install --save-dev @sapper-agents/hardhat-sapper
-```
-
-Add the plugin and describe what to deploy in `hardhat.config.ts`:
+With the plugin installed, add it and describe what to deploy in `hardhat.config.ts`:
 
 ```ts
 import { defineConfig } from "hardhat/config";
@@ -72,7 +86,7 @@ The report is sealed to your disclosure key. Open it in the Sapper console:
 This check fails on High or higher.
 ```
 
-The command exits with 1 when a confirmed finding reaches the `failOn` severity (High by default) or when Sapper refuses the request, so it can gate a CI job. A pass, or a check that stops before a result, exits with 0.
+The command exits with 1 when a confirmed finding reaches the `failOn` severity (High by default) or when Sapper refuses the request, so it can gate a CI job. A pass, a check that stops before a result, or a run while preflight checks are not open yet exits with 0.
 
 ## Describing the deployment
 
@@ -111,17 +125,17 @@ Contracts are built with the `production` build profile, the one Hardhat Ignitio
 | In `sapper` | On the command line | Default | |
 |---|---|---|---|
 | `failOn` | `--fail-on` | `high` | Exit with 1 on a confirmed finding at this severity or higher: `critical`, `high`, `medium`, `low` or `never`. |
-| `maxPrice` | `--max-price` | `25` | Most a run may cost when paying per run, in US dollars, whichever lane pays. |
+| `maxPrice` | `--max-price` | `25` | Most a run may cost when paying per run, in US dollars above 0 and at most 1,000, whichever lane pays. |
 | `payWith` | `--pay-with` | `budget` with a token, `x402` with a key | `scan-time` pays from the scan time of the workspace (token) or the wallet (key). |
 | `lane` | `--lane` | first one offered, other than `sapr` | The lane a payer key pays on: `base`, `elysium`, `sapr` or `home`. |
-| `approvePermit2` | `--approve-permit2` | `false` | Send the one Permit2 approval a lane on Elysium needs, then pay. |
+| `approvePermit2` | `--approve-permit-2` | `false` | Send the one Permit2 approval a lane on Elysium needs, then pay. `--approve-permit2` works too. |
 | `rpcUrl` | | `SAPPER_RPC_URL`, else the chain's public RPC | Endpoint for that approval. |
 | `chainId` | `--chain-id` | Sapper's home chain | The chain to deploy onto. |
-| `token` | | `SAPPER_CI_TOKEN` | CI token from the console. |
-| `payerKey` | | `SAPPER_PAYER_KEY` | Key of a wallet that pays per run. |
+| `token` | | `SAPPER_CI_TOKEN` | CI token from the console. Set this or `payerKey`, not both. |
+| `payerKey` | | `SAPPER_PAYER_KEY` | Key of a wallet that pays per run, 64 hex characters with or without `0x`. |
 | `disclosureKey` | | | Public key to seal a paid run's report to. Defaults to the key the paying wallet opens in the console. |
 | `timeoutMinutes` | | `30` | How long to wait for the result. |
-| `apiUrl` | `--api-url` | `https://api.sapperagents.com` | Sapper API. |
+| `apiUrl` | `--api-url` | `https://api.sapperagents.com` | Sapper API, an https URL; plain http only on `localhost` or `127.0.0.1`. |
 | | `--file` | | A `sapper.json` to use instead of the `sapper` section. |
 | | `--no-compile` | | Use the artifacts already built. |
 
@@ -148,7 +162,7 @@ Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed b
 | `base` | USDC on Base | a transfer authorization |
 | `home` | the home chain's own lane, where its dollar token takes transfer authorizations | a transfer authorization |
 
-The payment settles only after your contracts deploy on the fork, and a signed payment is valid for 15 minutes at most. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit2` sends it for you, on the lane's chain. The plugin accepts only an approval of Permit2 for exactly the run's price. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
+The payment settles only after your contracts deploy on the fork, and a signed payment is valid for 15 minutes at most. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit-2` sends it for you, on the lane's chain, and no message repeats the RPC URL. The plugin accepts only an approval of Permit2 for exactly the run's price. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
 
 ## Paying with scan time
 

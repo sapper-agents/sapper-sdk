@@ -1,5 +1,6 @@
 import type { ConfigurationVariableResolver, HardhatConfig, HardhatUserConfig } from "hardhat/types/config";
 import type { HardhatUserConfigValidationError } from "hardhat/types/hooks";
+import { safeUrl } from "./action/render.js";
 import type { SapperConfig, SapperDeployment, SapperFailOn, SapperLane, SapperPayWith, SapperUserConfig } from "./types.js";
 
 export const DEFAULT_API = "https://api.sapperagents.com";
@@ -92,9 +93,9 @@ export async function validateSapperConfig(userConfig: HardhatUserConfig): Promi
   if (v.payWith !== undefined && !PAY_WITH.includes(v.payWith as SapperPayWith)) out.push({ path: ["sapper", "payWith"], message: `Expected one of ${PAY_WITH.join(", ")}.` });
   if (v.lane !== undefined && !LANES.includes(v.lane as SapperLane)) out.push({ path: ["sapper", "lane"], message: `Expected one of ${LANES.join(", ")}.` });
   if (v.approvePermit2 !== undefined && typeof v.approvePermit2 !== "boolean") out.push({ path: ["sapper", "approvePermit2"], message: "Expected true or false." });
-  if (v.rpcUrl !== undefined && !(typeof v.rpcUrl === "string" && URL.canParse(v.rpcUrl))) out.push({ path: ["sapper", "rpcUrl"], message: "Expected a URL." });
+  if (v.rpcUrl !== undefined && !(typeof v.rpcUrl === "string" && URL.canParse(v.rpcUrl) && /^https?:$/.test(new URL(v.rpcUrl).protocol))) out.push({ path: ["sapper", "rpcUrl"], message: "Expected an http or https URL." });
   if (v.timeoutMinutes !== undefined && !(typeof v.timeoutMinutes === "number" && v.timeoutMinutes > 0)) out.push({ path: ["sapper", "timeoutMinutes"], message: "Expected a positive number of minutes." });
-  if (v.apiUrl !== undefined && !(typeof v.apiUrl === "string" && URL.canParse(v.apiUrl))) out.push({ path: ["sapper", "apiUrl"], message: "Expected a URL." });
+  if (v.apiUrl !== undefined && !safeUrl(v.apiUrl)) out.push({ path: ["sapper", "apiUrl"], message: "Expected an https URL. Plain http works only on localhost or 127.0.0.1." });
   for (const key of ["token", "payerKey"] as const) {
     if (v[key] !== undefined && typeof v[key] !== "string" && !isConfigVariable(v[key])) out.push({ path: ["sapper", key], message: 'Expected a string or configVariable("…").' });
   }

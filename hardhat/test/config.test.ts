@@ -55,6 +55,8 @@ describe("the sapper section of hardhat.config", () => {
     assert.deepEqual(await paths({ chainId: "99901", payWith: "card", lane: "solana", approvePermit2: "yes", rpcUrl: "rpc" }), [
       "sapper.chainId", "sapper.payWith", "sapper.lane", "sapper.approvePermit2", "sapper.rpcUrl",
     ]);
+    assert.deepEqual(await paths({ apiUrl: "http://api.example.com", rpcUrl: "ws://rpc.test" }), ["sapper.rpcUrl", "sapper.apiUrl"]);
+    assert.deepEqual(await paths({ apiUrl: "http://127.0.0.1:8800", rpcUrl: "http://127.0.0.1:8545" }), []);
   });
 
   it("resolves defaults, and keeps the deployment only when it lists contracts", async () => {
@@ -103,8 +105,11 @@ describe("where the deployment comes from", () => {
 describe("who pays", () => {
   const config = resolveSapper({ disclosureKey: "x".repeat(43) }, resolver({}));
 
-  it("uses a CI token first", async () => {
-    assert.deepEqual(await authFor(config, { SAPPER_CI_TOKEN: " sapper_ci_abc\n", SAPPER_PAYER_KEY: KEY }, "25"), { token: "sapper_ci_abc", payWith: "budget" });
+  it("uses a CI token or a payer key, never both", async () => {
+    assert.deepEqual(await authFor(config, { SAPPER_CI_TOKEN: " sapper_ci_abc\n" }, "25"), { token: "sapper_ci_abc", payWith: "budget" });
+    await assert.rejects(authFor(config, { SAPPER_CI_TOKEN: "sapper_ci_abc", SAPPER_PAYER_KEY: KEY }, "25"), /^HardhatPluginError: Set SAPPER_CI_TOKEN or SAPPER_PAYER_KEY, and leave the other unset\.$/);
+    const both = resolveSapper({ token: "sapper_ci_abc", payerKey: KEY }, resolver({}));
+    await assert.rejects(authFor(both, {}, "25"), /Set SAPPER_CI_TOKEN or SAPPER_PAYER_KEY, and leave the other unset/);
     assert.deepEqual(await authFor(config, { SAPPER_CI_TOKEN: "sapper_ci_abc" }, { maxPrice: "25", payWith: "scan-time" }), { token: "sapper_ci_abc", payWith: "scan-time" });
     await assert.rejects(authFor(config, { SAPPER_CI_TOKEN: "sapper_ci_abc" }, { maxPrice: "25", payWith: "x402" }), /To pay per run, use SAPPER_PAYER_KEY/);
   });
@@ -129,9 +134,12 @@ describe("who pays", () => {
     await assert.rejects(authFor(none, {}, "25"), /Configuration Variable "MISSING" not found/);
   });
 
-  it("never repeats a malformed key", async () => {
+  it("never repeats a malformed key, or one off the curve, in hex or as a number", async () => {
     const leaky = `${KEY}ff`;
     await assert.rejects(authFor(config, { SAPPER_PAYER_KEY: leaky }, "25"), (err: Error) => !err.message.includes(leaky.slice(2, 20)) && /not a private key/.test(err.message));
+    for (const off of [`0x${"f".repeat(64)}`, "0".repeat(64), "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"]) {
+      await assert.rejects(authFor(config, { SAPPER_PAYER_KEY: off }, "25"), (err: Error) => err.message.endsWith("SAPPER_PAYER_KEY is not a private key an Ethereum account can have.") && !err.message.includes(BigInt(`0x${off.replace(/^0x/, "")}`).toString()));
+    }
     await assert.rejects(authFor(config, { SAPPER_PAYER_KEY: KEY }, "25 USDG"), /max-price must be an amount in US dollars/);
   });
 

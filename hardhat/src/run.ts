@@ -1,9 +1,10 @@
 import { styleText } from "node:util";
 import { publicOnly, SEVERITIES, verdict, where, type FailOn, type Preflight } from "./action/render.js";
-import { NeedsApproval, Refused, Sapper, type Auth, type Started } from "./action/sapper.js";
+import { NeedsApproval, NotOpen, Refused, Sapper, Unreachable, type Auth, type Started } from "./action/sapper.js";
 
-export type Io = { print: (line: string) => void; color?: boolean; fetch?: typeof fetch; intervalMs?: number };
-export type Options = { apiUrl: string; auth: Auth; failOn: FailOn; timeoutMinutes: number; agent?: string };
+export type Io = { print: (line: string) => void; color?: boolean; fetch?: typeof fetch; intervalMs?: number; retryMs?: number };
+/** `ci`: running in CI, where the max-price may be set in a workflow. */
+export type Options = { apiUrl: string; auth: Auth; failOn: FailOn; timeoutMinutes: number; agent?: string; ci?: boolean };
 export type Outcome = { failed: boolean; preflight?: Preflight; reason?: string };
 
 type Style = Parameters<typeof styleText>[0];
@@ -12,12 +13,23 @@ const list = (names: string[]) => (names.length <= 1 ? names.join("") : `${names
 const rulesText = (n: number) => (n === 0 ? "with no declared rules, so only value moved to an outside account counts" : `against your ${n === 1 ? "rule" : `${n} rules`}`);
 const gate = (failOn: FailOn) => (failOn === "critical" ? "Critical" : `${failOn[0]!.toUpperCase()}${failOn.slice(1)} or higher`);
 
-// Refusals carry Sapper's own message. Anything else that is not a dropped or timed-out connection is a bug and is
-// thrown.
-function reason(err: unknown, api: string) {
-  if (err instanceof Refused) return err.message;
-  if (err instanceof Error && err.name === "TimeoutError") return `Sapper at ${api} did not answer within 30 seconds.`;
-  if (err instanceof TypeError && err.message === "fetch failed") return `Could not reach Sapper at ${api}.`;
+const NOT_OPEN = "Preflight checks are not open yet, so nothing ran. They open with Sapper's Elysium release; https://sapperagents.com/status shows what runs today.";
+
+// The action's messages name its own inputs. Here they are the plugin's options and settings.
+function local(text: string, ci?: boolean) {
+  const named = text
+    .replace(/\bapi-url\b/g, "--api-url")
+    .replace(/\brpc-url\b/g, "SAPPER_RPC_URL")
+    .replace(/\bdisclosure-key\b/g, "disclosureKey")
+    .replace("the secret passed as token", "SAPPER_CI_TOKEN")
+    .replace(/\bthe action\b/g, "the plugin");
+  return ci ? named : named.replace(" set for this workflow", "");
+}
+
+// Refusals, connections that never reached Sapper and the action's own plain errors carry a message for the user.
+// Anything else is a bug and is thrown.
+function reason(err: unknown, ci?: boolean) {
+  if (err instanceof Refused || err instanceof Unreachable || (err instanceof Error && err.constructor === Error)) return local(err.message, ci);
   throw err;
 }
 
@@ -37,14 +49,20 @@ export async function preflight(body: { contracts: { name: string }[]; rules: un
   try {
     started = await sapper.start(body, opts.auth);
   } catch (err) {
+    // Nothing ran and nothing is wrong with the project, so the task passes.
+    if (err instanceof NotOpen) {
+      say(`${paint(["yellow", "bold"], "Not open yet.")} ${NOT_OPEN}`);
+      return { failed: false, reason: NOT_OPEN };
+    }
     if (err instanceof NeedsApproval) {
-      say(`${paint(["yellow", "bold"], "Not started.")} ${err.message}`);
-      say(`Send this transaction from the payer's wallet on chain ${err.approve.chainId}, then run the task again, or run it with --approve-permit2:`);
+      const why = local(err.message, opts.ci);
+      say(`${paint(["yellow", "bold"], "Not started.")} ${why}`);
+      say(`Send this transaction from the payer's wallet on chain ${err.approve.chainId}, then run the task again, or run it with --approve-permit-2:`);
       say(`  to    ${err.approve.to}`);
       say(`  data  ${err.approve.data}`);
-      return { failed: true, reason: err.message };
+      return { failed: true, reason: why };
     }
-    const why = reason(err, opts.apiUrl);
+    const why = reason(err, opts.ci);
     say(`${paint(["red", "bold"], "Not started.")} ${why}`);
     return { failed: true, reason: why };
   }
@@ -55,6 +73,7 @@ export async function preflight(body: { contracts: { name: string }[]; rules: un
     raw = await sapper.wait(started.id, {
       timeoutMs: opts.timeoutMinutes * 60_000,
       intervalMs: io.intervalMs ?? 10_000,
+      retryMs: io.retryMs,
       onChange: async (s) => {
         const p = publicOnly(s);
         if (p.status === "queued") say(`Queued on ${where(p)}.`);
@@ -62,7 +81,7 @@ export async function preflight(body: { contracts: { name: string }[]; rules: un
       },
     });
   } catch (err) {
-    const why = `Lost contact while waiting for run ${started.id.slice(0, 8)}: ${reason(err, opts.apiUrl)} The check keeps running; its result appears in the Sapper console under Pull requests.`;
+    const why = `Lost contact while waiting for run ${started.id.slice(0, 8)}: ${reason(err, opts.ci)} The check keeps running; its result appears in the Sapper console under Pull requests.`;
     say(why);
     return { failed: true, reason: why };
   }

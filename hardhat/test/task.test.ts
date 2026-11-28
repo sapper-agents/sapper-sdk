@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it, mock } from "node:test";
@@ -228,7 +229,7 @@ describe("npx hardhat sapper", () => {
     assert.equal(result.success, false);
     const out = printed();
     assert.match(out, /Not started\. Approve Permit2 to move USDC from your wallet first, then pay again\. Nothing was charged\./);
-    assert.match(out, /on chain 99901, then run the task again, or run it with --approve-permit2/);
+    assert.match(out, /on chain 99901, then run the task again, or run it with --approve-permit-2/);
     assert.match(out, new RegExp(`to {4}${USDC_ELYSIUM}`));
     assert.match(out, /data {2}0x095ea7b3/);
     assert.equal(stub.calls.filter((c) => c.path === `/preflight/${ID}`).length, 0);
@@ -249,8 +250,8 @@ describe("npx hardhat sapper", () => {
   it("seals to the console's disclosure key, and stops when Sapper's disclosure message differs", async () => {
     process.env.SAPPER_PAYER_KEY = KEY;
     for (const [disclosure, said] of [
-      [new Response("upstream timed out", { status: 503 }), /Not started\. Sapper did not return its disclosure message \(HTTP 503\)\. Nothing was charged\./],
-      [Response.json({ message: "Sign this to continue" }), /Not started\. Sapper's disclosure message is not the one the Sapper console signs/],
+      [new Response("upstream timed out", { status: 503 }), /Not started\. Sapper did not send the message that derives the paying wallet's report key, so nothing was signed or paid\. Run the check again, or set disclosureKey\./],
+      [Response.json({ message: "Sign this to continue" }), /Not started\. Sapper's disclosure message is not the one the Sapper console signs, so a report sealed with it might not open there\. Nothing was signed or paid\./],
     ] as const) {
       lines = [];
       const stub = api({ status: "passed", findings: {} }, { disclosure });
@@ -260,17 +261,22 @@ describe("npx hardhat sapper", () => {
     }
   });
 
-  it("keeps the start of a refusal that is not JSON, and names a timeout", async () => {
+  it("says Sapper is unavailable on a reply that is not JSON, and names a timeout or a refused connection by host", async () => {
     process.env.SAPPER_CI_TOKEN = TOKEN;
     const html = `<html>${"x".repeat(400)}</html>`;
     const stub = { calls: [], fetch: (async () => new Response(html, { status: 502 })) as typeof globalThis.fetch };
     assert.equal((await run({}, stub)).success, false);
-    assert.ok(printed().includes(`Not started. Sapper answered 502: ${html.slice(0, 300)}`));
-    assert.ok(!printed().includes(html.slice(0, 301)));
+    assert.match(printed(), /Not started\. Sapper is unavailable \(HTTP 502\)\. Run the check again; https:\/\/sapperagents\.com\/status shows whether Sapper is running\./);
+    assert.ok(!printed().includes("<html>"));
     lines = [];
     const slow = { calls: [], fetch: (async () => { throw new DOMException("The operation timed out.", "TimeoutError"); }) as typeof globalThis.fetch };
     assert.equal((await run({}, slow)).success, false);
-    assert.match(printed(), /Not started\. Sapper at https:\/\/api\.sapperagents\.com did not answer within 30 seconds\./);
+    assert.match(printed(), /Not started\. Sapper at api\.sapperagents\.com did not answer within 30 seconds\./);
+    lines = [];
+    const refused = { calls: [], fetch: (async () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); }) as typeof globalThis.fetch };
+    assert.equal((await run({ apiUrl: "http://127.0.0.1:1/SECRETKEY123" }, refused)).success, false);
+    assert.match(printed(), /Not started\. Could not reach Sapper: 127\.0\.0\.1:1 refused the connection\. Check --api-url\./);
+    assert.ok(!printed().includes("SECRETKEY123"));
   });
 
   it("pays with the payer's scan time by signing the check's challenge", async () => {
@@ -324,5 +330,75 @@ describe("npx hardhat sapper", () => {
     assert.deepEqual(post.body.contracts.map((c: { name: string }) => c.name), ["Token"]);
     assert.deepEqual(post.body.rules, []);
     assert.match(printed(), /Rules {6}none, so only value moved to an outside account counts/);
+  });
+  it("passes with a notice while preflight checks are not open, and fails when the API is not Sapper's", async () => {
+    const closed = (status: Response) => ({
+      calls: [] as Call[],
+      fetch: (async (url: string | URL | Request) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/disclosure/message") return Response.json({ message: DISCLOSURE_MESSAGE });
+        if (path === "/status") return status.clone();
+        return new Response("404 Not Found", { status: 404, headers: { "content-type": "text/plain" } });
+      }) as typeof globalThis.fetch,
+    });
+    for (const credential of [{ SAPPER_CI_TOKEN: TOKEN }, { SAPPER_PAYER_KEY: KEY }]) {
+      lines = [];
+      delete process.env.SAPPER_CI_TOKEN;
+      delete process.env.SAPPER_PAYER_KEY;
+      Object.assign(process.env, credential);
+      assert.equal((await run({}, closed(Response.json({ ok: true, components: [] })))).success, true);
+      assert.match(printed(), /Not open yet\. Preflight checks are not open yet, so nothing ran\. They open with Sapper's Elysium release; https:\/\/sapperagents\.com\/status shows what runs today\./);
+      lines = [];
+      assert.equal((await run({ apiUrl: "https://example.com" }, closed(new Response("nope", { status: 404 })))).success, false);
+      assert.match(printed(), /Not started\. https:\/\/example\.com does not answer like Sapper's API: it has no \/preflight, and its \/status is not Sapper's\. Check --api-url\./);
+    }
+  });
+
+  it("says workflow about the max-price only in CI, and checks --api-url before anything is sent", async () => {
+    process.env.SAPPER_PAYER_KEY = KEY;
+    delete process.env.GITHUB_ACTIONS;
+    delete process.env.CI;
+    await run({}, api({ status: "passed", findings: {} }, { price: "50000000" }));
+    assert.match(printed(), /above the max-price of \$25\.$/m);
+    assert.doesNotMatch(printed(), /workflow/);
+    lines = [];
+    process.env.CI = "true";
+    await run({}, api({ status: "passed", findings: {} }, { price: "50000000" }));
+    assert.match(printed(), /above the max-price of \$25 set for this workflow\./);
+
+    for (const apiUrl of ["not a url", "http://api.example.com", "ftp://127.0.0.1"]) {
+      const stub = api({ status: "passed", findings: {} });
+      await assert.rejects(run({ apiUrl }, stub), /--api-url must be an https URL, such as https:\/\/api\.sapperagents\.com\. Plain http works only on localhost or 127\.0\.0\.1\./);
+      assert.equal(stub.calls.length, 0);
+    }
+  });
+
+  it("names the chain, never the RPC URL, when the Permit2 approval cannot go through", async () => {
+    process.env.SAPPER_PAYER_KEY = KEY;
+    const SECRET = "SECRETRPCKEY444";
+    const rpc = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const call = JSON.parse(Buffer.concat(chunks).toString());
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: call.id, result: call.method === "eth_chainId" ? "0x1" : null }));
+    });
+    await new Promise<void>((ok) => rpc.listen(0, "127.0.0.1", ok));
+    try {
+      for (const [at, said] of [
+        [`http://127.0.0.1:1/v2/${SECRET}`, /Not started\. The Permit2 approval on chain 99901 did not go through: HTTP request failed\. Nothing was charged\./],
+        [`http://127.0.0.1:${(rpc.address() as { port: number }).port}/v2/${SECRET}`, /Not started\. SAPPER_RPC_URL serves chain 1, and this lane pays on chain 99901\. Nothing was sent or charged\./],
+      ] as const) {
+        lines = [];
+        process.env.SAPPER_RPC_URL = at;
+        const stub = api({ status: "passed", findings: {} }, { home: "elysium", approve: true });
+        // viem calls the RPC through the global fetch that the stub replaces.
+        const through = { ...stub, fetch: ((url: string | URL | Request, init?: RequestInit) => (String(url).includes("/v2/") ? realFetch(url, init) : stub.fetch(url, init))) as typeof fetch };
+        assert.equal((await run({ approvePermit2: true }, through)).success, false);
+        assert.match(printed(), said);
+        assert.ok(!printed().includes(SECRET));
+      }
+    } finally {
+      rpc.close();
+    }
   });
 });

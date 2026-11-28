@@ -5,6 +5,7 @@ import type { ResolvedConfigurationVariable } from "hardhat/types/config";
 import type { HardhatRuntimeEnvironment } from "hardhat/types/hre";
 import type { Hex } from "viem";
 import { ConfigError, preflightBody, type Config } from "../action/config.js";
+import { safeUrl } from "../action/render.js";
 import { dollarUnits, type Auth } from "../action/sapper.js";
 import { compiled } from "../artifacts.js";
 import { FAIL_ON, LANES, PAY_WITH, validateDeployment } from "../config.js";
@@ -19,6 +20,8 @@ type Args = { file?: string; failOn?: string; maxPrice?: string; apiUrl?: string
 type Payment = { maxPrice: string; payWith?: string; lane?: string; approve?: boolean };
 
 const fail = (message: string) => new HardhatPluginError(PLUGIN, message);
+// secp256k1's group order: a private key is a number from 1 to this, exclusive.
+const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
 // The deployment comes from --file, then the sapper section of hardhat.config, then sapper.json.
 export function deployment(root: string, config: SapperConfig, file?: string): { cfg: Config; label: string } {
@@ -50,22 +53,24 @@ async function secret(variable: ResolvedConfigurationVariable | undefined, fallb
   }
 }
 
-// A CI token when there is one, otherwise a wallet that pays per run. The payer key is never printed:
-// a malformed one is refused before any library sees it.
+// A CI token or a wallet that pays per run, never both. The payer key is never printed: a malformed one, or one off
+// the curve, is refused before any library sees it, since viem's own error for it repeats the key.
 export async function authFor(config: SapperConfig, env: NodeJS.ProcessEnv, pay: Payment | string): Promise<Auth> {
   const { maxPrice, payWith, lane, approve } = typeof pay === "string" ? { maxPrice: pay } : pay;
   if (payWith && !PAY_WITH.includes(payWith as SapperPayWith)) throw fail(`--pay-with must be one of ${PAY_WITH.join(", ")}.`);
   if (lane && !LANES.includes(lane as SapperLane)) throw fail(`--lane must be one of ${LANES.join(", ")}.`);
   const missing: unknown[] = [];
-  const token = await secret(config.token, env.SAPPER_CI_TOKEN, missing);
+  const token = (await secret(config.token, env.SAPPER_CI_TOKEN, missing))?.trim();
+  const key = (await secret(config.payerKey, env.SAPPER_PAYER_KEY, missing))?.trim();
+  if (token && key) throw fail("Set SAPPER_CI_TOKEN or SAPPER_PAYER_KEY, and leave the other unset.");
   if (token) {
     if (payWith === "x402") throw fail("A CI token runs on the monthly budget or on scan time. To pay per run, use SAPPER_PAYER_KEY.");
-    return { token: token.trim(), payWith: payWith === "scan-time" ? "scan-time" : "budget" };
+    return { token, payWith: payWith === "scan-time" ? "scan-time" : "budget" };
   }
-  const key = await secret(config.payerKey, env.SAPPER_PAYER_KEY, missing);
   if (key) {
-    const hex = key.trim().replace(/^(0x)?/, "0x");
-    if (!/^0x[0-9a-fA-F]{64}$/.test(hex)) throw fail("SAPPER_PAYER_KEY is not a private key: expected 32 bytes of hex.");
+    const hex = key.replace(/^(0x)?/, "0x");
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hex)) throw fail("SAPPER_PAYER_KEY is not a private key: it needs 64 hex characters, with or without 0x.");
+    if (BigInt(hex) === 0n || BigInt(hex) >= CURVE_ORDER) throw fail("SAPPER_PAYER_KEY is not a private key an Ethereum account can have.");
     if (payWith === "budget") throw fail("The monthly budget comes with a CI token. A payer key pays with x402 or scan-time.");
     let price: bigint;
     try {
@@ -101,6 +106,8 @@ export async function sapperTask(args: Args, hre: HardhatRuntimeEnvironment, io:
   });
   const chainId = args.chainId ? Number(args.chainId) : undefined;
   if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) throw fail(`--chain-id must be a chain id such as 99901, got ${args.chainId}.`);
+  const apiUrl = args.apiUrl ?? config.apiUrl;
+  if (!safeUrl(apiUrl)) throw fail(`${args.apiUrl ? "--api-url" : "apiUrl"} must be an https URL, such as https://api.sapperagents.com. Plain http works only on localhost or 127.0.0.1.`);
 
   // Production profile by default, as Hardhat Ignition deploys: the code checked is the code you ship.
   if (!args.noCompile) await hre.tasks.getTask("build").run({ noTests: true, defaultBuildProfile: "production" });
@@ -115,7 +122,8 @@ export async function sapperTask(args: Args, hre: HardhatRuntimeEnvironment, io:
   }
 
   io.print("");
-  const outcome = await preflight(body, { apiUrl: args.apiUrl ?? config.apiUrl, auth, failOn, timeoutMinutes: config.timeoutMinutes, agent: `hardhat-sapper/${VERSION}` }, io);
+  const ci = Boolean(process.env.CI) || process.env.GITHUB_ACTIONS === "true";
+  const outcome = await preflight(body, { apiUrl, auth, failOn, timeoutMinutes: config.timeoutMinutes, agent: `hardhat-sapper/${VERSION}`, ci }, io);
   return outcome.failed ? { success: false as const, error: outcome } : { success: true as const, value: outcome };
 }
 
