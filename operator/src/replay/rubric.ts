@@ -1,4 +1,5 @@
 import type { Hex } from "viem";
+import { z } from "zod";
 import type { Bundle } from "./bundle";
 import { hashJson, type Rule } from "./rules";
 import type { Measurement } from "./replay";
@@ -7,14 +8,30 @@ export const SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export const severityIndex = (s: Severity) => SEVERITIES.indexOf(s);
 
-// Dollar price and decimals per asset: "eth" or a lowercase token address. The Breaker's bond, the
-// rating and every dispute ballot price a gain from the same table.
+// Dollar price and decimals per asset: "eth" or a lowercase token address. The rating and every dispute
+// ballot price a gain from the same table.
 export type Prices = Record<string, { usd: number; decimals: number }>;
+
+const price = z.object({ usd: z.number().nonnegative(), decimals: z.number().int().min(0).max(36) });
+
+// A prices file as written: keyed by `eth` or a token address in any case, lowercased to match the measurement.
+export const priceTable = z
+  .record(z.string(), price)
+  .superRefine((table, ctx) => {
+    const seen = new Set<string>();
+    for (const key of Object.keys(table)) {
+      const k = key.toLowerCase();
+      if (k !== "eth" && !/^0x[0-9a-f]{40}$/.test(k)) ctx.addIssue({ code: "custom", path: [key], message: "is not eth or a token address" });
+      else if (seen.has(k)) ctx.addIssue({ code: "custom", path: [key], message: `prices ${k} a second time` });
+      seen.add(k);
+    }
+  })
+  .transform((table): Prices => Object.fromEntries(Object.entries(table).map(([k, p]) => [k.toLowerCase(), p])));
 
 // Same target and same entry points: the same bug, however the calls are ordered or parameterised and
 // whatever it is claimed as. A bundle that names no entry point is told apart by its claim instead.
 export function rootCause(b: Bundle): Hex {
-  const selectors = [...new Set(b.calls.filter((c) => c.to && c.data.length >= 10).map((c) => `${c.to}:${c.data.slice(0, 10)}`))].sort();
+  const selectors = [...new Set(b.calls.filter((c) => c.to && c.data.length >= 10).map((c) => `${c.to}:${c.data.slice(0, 10).toLowerCase()}`))].sort();
   const created = b.calls.some((c) => c.create);
   const claim = selectors.length ? undefined : b.claim.kind === "invariant" ? `rule:${b.claim.invariantId}` : `gain:${b.claim.token}`;
   return hashJson({ target: b.target, claim, selectors, created });

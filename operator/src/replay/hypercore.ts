@@ -29,10 +29,10 @@ export async function touchedByTx(fork: Fork, hash: Hex) {
   return out;
 }
 
-export type Read = { to: Address; data: Hex; from?: Address; value?: bigint };
+export type Read = { to: Address; data: Hex };
 
 export async function touchedByCall(fork: Fork, read: Read, block: bigint | "latest" = "latest") {
-  const call = { to: read.to, data: read.data, ...(read.from ? { from: read.from } : {}), ...(read.value ? { value: `0x${read.value.toString(16)}` } : {}) };
+  const call = { to: read.to, data: read.data };
   const tag = block === "latest" ? block : `0x${block.toString(16)}`;
   const out = new Set<string>();
   walk(await fork.test.request({ method: "debug_traceCall" as never, params: [call, tag, TRACER] as never }), out);
