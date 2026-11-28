@@ -430,8 +430,8 @@ class SapperClient:
         return code, body, res.headers
 
     def _not_open(self) -> SapperError:
-        # A route the API does not have yet answers with its router's plain 404, not with a JSON error.
-        return SapperError("unavailable", f"This part of Sapper's API opens with the Elysium release. {_origin(self.api_url)} does not offer it yet.", 404)
+        # A route the API does not have answers with its router's plain 404, not with a JSON error.
+        return SapperError("unavailable", f"The API at {_origin(self.api_url)} does not offer this route.", 404)
 
     def home(self) -> dict[str, Any]:
         """The chain Sapper settles on and the chains it watches, read once: {chain_id, chain, chains}."""
@@ -487,7 +487,7 @@ class SapperClient:
                 raise
         pinned = self.chain_id if self.chain_id is not None else _SETTLES_ON.get(self.api_url)
         if pinned is None:
-            raise SapperError("unavailable", f"{_origin(self.api_url)} does not list the chain Sapper settles on yet, so this client cannot tell which chain the offer's own lane pays on. Pass it to SapperClient, for example SapperClient(chain_id=4663) for Robinhood Chain. Nothing was signed.")
+            raise SapperError("unavailable", f"{_origin(self.api_url)} does not list the chain Sapper settles on, so this client cannot tell which chain the offer's own lane pays on. Pass it to SapperClient, for example SapperClient(chain_id=99901) for Elysium. Nothing was signed.")
 
         def name(chain_id: int) -> str:
             return _KNOWN.get(chain_id, f"chain {chain_id}")

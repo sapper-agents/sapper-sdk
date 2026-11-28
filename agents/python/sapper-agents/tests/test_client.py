@@ -584,14 +584,14 @@ def test_pay_takes_only_the_documented_modes_and_refuses_before_any_request(owne
     assert counting.calls == 0 and not api.calls
 
 
-def test_a_route_sapper_has_not_opened_yet_is_unavailable_and_says_when_it_opens(owner):
+def test_a_route_the_api_does_not_offer_is_unavailable_and_names_only_its_origin(owner):
     for answer in (httpx.Response(404, text="404 Not Found"), httpx.Response(404)):
         api, client = connect(owner, answers={r"/chains": answer, r"/contracts/.*": answer})
         for call in (lambda c: c.status(VAULT), lambda c: c.status(VAULT, 4663), lambda c: c.home()):
             with pytest.raises(SapperError) as e:
                 call(client)
             assert (e.value.code, e.value.status) == ("unavailable", 404)
-            assert str(e.value) == "This part of Sapper's API opens with the Elysium release. https://api.test does not offer it yet."
+            assert str(e.value) == "The API at https://api.test does not offer this route."
     _, client = connect(owner, answers={r"/contracts/.*": httpx.Response(404, json={"error": "Unknown chain."})})
     with pytest.raises(SapperError) as e:
         client.status(VAULT, 1)
@@ -633,7 +633,7 @@ def test_the_quote_works_while_the_chain_list_is_not_open(owner):
     api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found")})
     with pytest.raises(SapperError) as e:
         SapperClient(api_url="https://api.test", http=api.client()).quote()
-    assert e.value.code == "unavailable" and "SapperClient(chain_id=4663)" in str(e.value) and str(e.value).endswith("Nothing was signed.")
+    assert e.value.code == "unavailable" and "SapperClient(chain_id=99901) for Elysium" in str(e.value) and str(e.value).endswith("Nothing was signed.")
 
 
 def test_once_the_chain_list_answers_it_pins_the_quote_over_chain_id(owner):
