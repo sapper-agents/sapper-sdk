@@ -85,7 +85,19 @@ class AccountSigner:
         self._account = account
         self.address = to_checksum_address(account.address)
         self._rpcs = {**PUBLIC_RPC, **(rpc_urls or {})}
+        self._owns_http = http is None
         self._http = http or httpx.Client(timeout=30.0)
+
+    def close(self) -> None:
+        """Closes the HTTP client this signer created. One passed in as `http` is left open."""
+        if self._owns_http:
+            self._http.close()
+
+    def __enter__(self) -> AccountSigner:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     def sign_message(self, message: str) -> str:
         return _hex(self._account.sign_message(encode_defunct(text=message)).signature)
@@ -274,9 +286,21 @@ class SapperClient:
         self.chain_id = chain_id
         self.max_price = max_price
         self.lane = lane
+        self._owns_http = http is None
         self._http = http or httpx.Client(timeout=timeout)
         self._keys: dict[str, DisclosureKey] = {}
         self._home: dict[str, Any] | None = None
+
+    def close(self) -> None:
+        """Closes the HTTP client this client created. One passed in as `http` is left open."""
+        if self._owns_http:
+            self._http.close()
+
+    def __enter__(self) -> SapperClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     def _request(self, method: str, path: str, **kwargs: Any) -> tuple[int, Any, httpx.Headers]:
         try:

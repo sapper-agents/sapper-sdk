@@ -13,7 +13,7 @@ from eth_account.messages import encode_defunct
 from eth_utils import to_checksum_address
 from fake_api import ASSET, FakeApi
 
-from sapper_agents import DISCLOSURE_MESSAGE, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
+from sapper_agents import DISCLOSURE_MESSAGE, AccountSigner, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
 
 VAULT = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
 
@@ -261,6 +261,18 @@ def test_wait_for_result_follows_the_scan_to_the_end(owner):
     assert (r.done, r.found) == (True, False) and seen == ["queued", "clear"]
 
 
+def test_clients_close_only_the_http_clients_they_created(vectors):
+    account = Account.from_key(vectors["privateKey"])
+    with SapperClient() as client, AccountSigner(account) as signer:
+        pass
+    assert client._http.is_closed and signer._http.is_closed
+    given = httpx.Client()
+    with SapperClient(http=given), AccountSigner(account, http=given):
+        pass
+    assert not given.is_closed
+    given.close()
+
+
 @pytest.mark.skipif(not shutil.which("anvil"), reason="needs anvil on PATH")
 def test_the_account_signer_sends_an_approval_over_json_rpc_and_waits_for_it():
     port = 18000 + os.getpid() % 1000
@@ -274,13 +286,13 @@ def test_the_account_signer_sends_an_approval_over_json_rpc_and_waits_for_it():
             except httpx.HTTPError:
                 time.sleep(0.05)
         # Anvil's first development key.
-        signer = signer_from_account(Account.from_key("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"), {99901: url})
-        tx_hash = signer.send_transaction({"chainId": 99901, "to": "0x000000000000000000000000000000000000dEaD", "data": "0x095ea7b3"})
-        receipt = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionReceipt", "params": [tx_hash]}).json()["result"]
-        assert int(receipt["status"], 16) == 1 and receipt["from"].lower() == signer.address.lower()
-        with pytest.raises(SapperError) as e:
-            signer.send_transaction({"chainId": 8453, "to": "0x000000000000000000000000000000000000dEaD", "data": "0x"})
-        assert e.value.code == "approval_needed"
+        with signer_from_account(Account.from_key("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"), {99901: url}) as signer:
+            tx_hash = signer.send_transaction({"chainId": 99901, "to": "0x000000000000000000000000000000000000dEaD", "data": "0x095ea7b3"})
+            receipt = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionReceipt", "params": [tx_hash]}).json()["result"]
+            assert int(receipt["status"], 16) == 1 and receipt["from"].lower() == signer.address.lower()
+            with pytest.raises(SapperError) as e:
+                signer.send_transaction({"chainId": 8453, "to": "0x000000000000000000000000000000000000dEaD", "data": "0x"})
+            assert e.value.code == "approval_needed"
     finally:
         node.terminate()
         node.wait()

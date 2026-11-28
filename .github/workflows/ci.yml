@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: uv venv --python 3.12 && uv pip install -e "sapper-agents[openai-agents]" -e langchain-sapper pytest langchain-tests langgraph
-      - run: uv run --no-project pytest -q -p no:asyncio sapper-agents/tests langchain-sapper/tests
+      - run: uv run --no-project pytest -q -W error -p no:asyncio sapper-agents/tests langchain-sapper/tests
       - run: uv build --out-dir /tmp/dist sapper-agents && uv build --out-dir /tmp/dist langchain-sapper
 
   mcp:
