@@ -1,26 +1,33 @@
 // Shared by the example agents: settings from the environment and a readable transcript.
-const { AGENT_KEY: key, WATCHED: watched, OWN: own } = process.env;
-if (!key || !watched || !own) {
-  console.error("Set AGENT_KEY, WATCHED and OWN (see agents/README.md).");
+import { DEFAULT_API_URL, privateKey, SapperClient } from "@sapper-agents/client";
+
+const fail = (message) => {
+  console.error(message);
   process.exit(1);
-}
-const api = process.env.SAPPER_API_URL ?? "https://api.sapperagents.com";
-// The chain Sapper settles on, where one-off scans run, unless SAPPER_CHAIN_ID names another.
-let chains;
+};
+const { AGENT_KEY, WATCHED: watched, OWN: own } = process.env;
+if (!AGENT_KEY || !watched || !own) fail("Set AGENT_KEY, WATCHED and OWN (see agents/README.md).");
+const approve = (process.env.SAPPER_APPROVE_PERMIT2 ?? "false").trim().toLowerCase();
+if (approve !== "true" && approve !== "false") fail(`SAPPER_APPROVE_PERMIT2 must be true or false, got "${process.env.SAPPER_APPROVE_PERMIT2}".`);
+const chosen = process.env.SAPPER_CHAIN_ID;
+if (chosen !== undefined && !/^[1-9]\d*$/.test(chosen)) fail(`SAPPER_CHAIN_ID must be a chain id such as 99901, got "${chosen}".`);
+const api = process.env.SAPPER_API_URL ?? DEFAULT_API_URL;
+// The chain Sapper settles on, where one-off scans run, unless SAPPER_CHAIN_ID names another. The client's messages
+// say what went wrong, including a route Sapper has not opened yet, and never repeat the key.
+let key, home;
 try {
-  const res = await fetch(`${api}/chains`, { signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  chains = await res.json();
+  key = privateKey(AGENT_KEY, "AGENT_KEY");
+  home = await new SapperClient({ apiUrl: api }).home();
 } catch (err) {
-  console.error(`Sapper's chain list at ${api}/chains could not be read: ${err.message}`);
-  process.exit(1);
+  fail(err.message);
 }
+const chainId = Number(chosen ?? home.chainId);
 export const env = {
   api,
-  chainId: Number(process.env.SAPPER_CHAIN_ID ?? chains.settlement),
-  chainName: chains.chains?.find((c) => c.id === chains.settlement)?.name ?? `Chain ${chains.settlement}`,
+  chainId,
+  chainName: chainId === home.chainId ? home.chain : (home.chains.find((c) => c.id === chainId)?.name ?? `Chain ${chainId}`),
   lane: process.env.SAPPER_LANE,
-  approve: process.env.SAPPER_APPROVE_PERMIT2 === "true",
+  approve: approve === "true",
   rpc: process.env.RPC_URL ?? "http://127.0.0.1:8545",
   key,
   watched,
