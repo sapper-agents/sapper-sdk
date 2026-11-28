@@ -64,7 +64,9 @@ class FakeApi:
         approved: list[str] | None = None,
         scan_time: dict[str, int] | None = None,
         expire_first_quote: bool = False,
+        answers: dict[str, httpx.Response] | None = None,
     ):
+        """`answers` replaces the answer to every path that fully matches one of its patterns."""
         self.chain_id, self.price = chain_id, price
         self.elysium = chain_id == 99901
         self.controllers = {k.lower(): v.lower() for k, v in (controllers or {}).items()}
@@ -72,6 +74,7 @@ class FakeApi:
         self.approved = {a.lower() for a in approved or []}
         self.scan_time = {k.lower(): v for k, v in (scan_time or {}).items()}
         self.expire = expire_first_quote
+        self.answers = answers or {}
         self.orders: dict[str, dict[str, Any]] = {}
         self.challenges: dict[str, dict[str, Any]] = {}
         self.calls: list[dict[str, Any]] = []
@@ -147,6 +150,9 @@ class FakeApi:
         path, method = request.url.path, request.method
         body = json.loads(request.content) if request.content else None
         self.calls.append({"method": method, "path": path, "headers": dict(request.headers), "body": body})
+        fixed = next((answer for pattern, answer in self.answers.items() if re.fullmatch(pattern, path)), None)
+        if fixed is not None:
+            return fixed
         if method == "GET" and path == "/chains":
             return httpx.Response(200, json={"settlement": self.chain_id, "chains": [{"id": self.chain_id, "name": "Elysium" if self.elysium else "Robinhood Chain", "settlement": True}]})
         if method == "GET" and (m := re.fullmatch(r"/contracts/(\d+)/(0x[0-9a-fA-F]{40})", path)):

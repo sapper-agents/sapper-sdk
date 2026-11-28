@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
-from typing import Any
+from typing import Any, Callable, TypeVar
 
-from .client import ContractStatus, SapperError, ScanOrder, ScanResult
+from .client import ContractStatus, SapperError, ScanOrder, ScanResult, _reading
+
+T = TypeVar("T")
 
 CHECK_CONTRACT_STATUS = (
     "Check a smart contract with Sapper before you interact with it. Returns public information only: whether Sapper watches "
@@ -82,6 +85,16 @@ def result_output(r: ScanResult) -> dict[str, Any]:
 
 def error_text(err: SapperError) -> str:
     return f"Sapper: {err}"
+
+
+def tool_result(call: Callable[[], T], output: Callable[[T], dict[str, Any]]) -> str:
+    """What a tool hands the model: the call's output as JSON, or Sapper's refusal in words."""
+    try:
+        value = call()
+        with _reading("answer"):
+            return json.dumps(output(value))
+    except SapperError as err:
+        return error_text(err)
 
 
 def clean_rules(rules: list[Any] | None) -> list[dict[str, Any]] | None:

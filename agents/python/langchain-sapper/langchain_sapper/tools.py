@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from langchain_core.callbacks import CallbackManagerForToolRun
 from langchain_core.tools import BaseTool, BaseToolkit
 from pydantic import BaseModel, ConfigDict, Field
-from sapper_agents import Rule, SapperClient, SapperError
+from sapper_agents import Rule, SapperClient
 from sapper_agents.text import (
     ARG_CHAIN_ID,
     ARG_CONTRACT,
@@ -19,20 +18,13 @@ from sapper_agents.text import (
     GET_SCAN_RESULT,
     SCAN_CONTRACT,
     clean_rules,
-    error_text,
     order_output,
     result_output,
     status_output,
+    tool_result,
 )
 
 _ADDRESS = r"^0x[0-9a-fA-F]{40}$"
-
-
-def _run(fn: Callable[[], dict[str, Any]]) -> str:
-    try:
-        return json.dumps(fn())
-    except SapperError as err:
-        return error_text(err)
 
 
 class CheckContractInput(BaseModel):
@@ -60,7 +52,7 @@ class SapperCheckContractTool(BaseTool):
     client: SapperClient = Field(default_factory=SapperClient, exclude=True)
 
     def _run(self, contract: str, chain_id: Optional[int] = None, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
-        return _run(lambda: status_output(self.client.status(contract, chain_id)))
+        return tool_result(lambda: self.client.status(contract, chain_id), status_output)
 
 
 class SapperScanContractTool(BaseTool):
@@ -75,7 +67,7 @@ class SapperScanContractTool(BaseTool):
     approve: bool = Field(default=False, exclude=True, description="Send the one Permit2 approval a lane may need, for the exact amount")
 
     def _run(self, contract: str, rules: Optional[list[Any]] = None, scan_time: Optional[bool] = None, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
-        return _run(lambda: order_output(self.client.scan(contract, self.signer, rules=clean_rules(rules), pay="scan-time" if scan_time else "x402", approve=self.approve)))
+        return tool_result(lambda: self.client.scan(contract, self.signer, rules=clean_rules(rules), pay="scan-time" if scan_time else "x402", approve=self.approve), order_output)
 
 
 class SapperScanResultTool(BaseTool):
@@ -88,7 +80,7 @@ class SapperScanResultTool(BaseTool):
     client: SapperClient = Field(default_factory=SapperClient, exclude=True)
 
     def _run(self, order: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
-        return _run(lambda: result_output(self.client.scan_result(order)))
+        return tool_result(lambda: self.client.scan_result(order), result_output)
 
 
 class SapperToolkit(BaseToolkit):

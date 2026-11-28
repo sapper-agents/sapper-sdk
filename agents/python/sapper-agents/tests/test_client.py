@@ -422,6 +422,87 @@ def test_clients_close_only_the_http_clients_they_created(vectors):
     given.close()
 
 
+SECRET_RPC = "https://rpc.test/v2/SECRETKEY"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.ConnectError("connection refused"),
+        httpx.Response(401, text="<html>unauthorized</html>"),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, json=["not", "an", "object"]),
+        httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "error": "rate limited"}),
+        httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "error": {"code": -32005, "message": "rate limited"}}),
+        httpx.Response(200, json={"jsonrpc": "2.0", "id": 1}),
+        httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": None}),
+    ],
+    ids=["refused", "http 401", "not json", "not an object", "string error", "error object", "no result", "not a quantity"],
+)
+def test_rpc_failures_are_sapper_errors_that_never_name_the_endpoint(vectors, answer):
+    def node(request):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    signer = AccountSigner(Account.from_key(vectors["privateKey"]), {99901: SECRET_RPC}, http=httpx.Client(transport=httpx.MockTransport(node)))
+    with pytest.raises(SapperError) as e:
+        signer.send_transaction({"chainId": 99901, "to": ASSET, "data": "0x095ea7b3"})
+    assert e.value.code in ("unavailable", "request_failed") and str(e.value).startswith("eth_gasPrice failed: ")
+    assert "SECRETKEY" not in str(e.value) and str(e.value).endswith("Nothing was charged.")
+
+
+def test_a_malformed_rpc_url_or_receipt_is_a_sapper_error(vectors):
+    account = Account.from_key(vectors["privateKey"])
+    with AccountSigner(account, {99901: SECRET_RPC + "\n"}) as signer:
+        with pytest.raises(SapperError) as e:
+            signer.send_transaction({"chainId": 99901, "to": ASSET, "data": "0x095ea7b3"})
+    assert e.value.code == "unavailable" and "InvalidURL" in str(e.value) and "SECRETKEY" not in str(e.value)
+
+    results = {"eth_gasPrice": "0x1", "eth_getTransactionCount": "0x0", "eth_estimateGas": "0x5208", "eth_maxPriorityFeePerGas": "0x1", "eth_sendRawTransaction": "0x" + "ab" * 32, "eth_getTransactionReceipt": {"blockNumber": "0x1"}}
+    node = httpx.MockTransport(lambda r: httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": results[json.loads(r.content)["method"]]}))
+    with pytest.raises(SapperError) as e:
+        AccountSigner(account, {99901: SECRET_RPC}, http=httpx.Client(transport=node)).send_transaction({"chainId": 99901, "to": ASSET, "data": "0x095ea7b3"})
+    assert e.value.code == "request_failed" and "has no status" in str(e.value)
+
+
+ORDER = r"/scan/[0-9a-f-]{36}"
+
+
+@pytest.mark.parametrize(
+    "pattern, answer, call",
+    [
+        (r"/contracts/.*", httpx.Response(200, json={"address": VAULT}), lambda c, s: c.status(VAULT)),
+        (r"/contracts/.*", httpx.Response(200, json=["watched"]), lambda c, s: c.status(VAULT)),
+        (r"/chains", httpx.Response(200, json={"settlement": 4663, "chains": [{"id": 4663}]}), lambda c, s: c.status(VAULT)),
+        (r"/scan/quote", httpx.Response(200, json={"paymentRequired": {"accepts": ["base"]}}), lambda c, s: c.quote()),
+        (r"/scan/challenge", httpx.Response(200, json={"challenge": "0x01"}), lambda c, s: c.scan(VAULT, s)),
+        (ORDER, httpx.Response(200, json={"order": "3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10"}), lambda c, s: c.scan_result("3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10")),
+        (ORDER, httpx.Response(200, json={"status": "finding", "disclosure": "not a sealed box"}), lambda c, s: c.open_report("3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10", s)),
+    ],
+    ids=["status fields", "status list", "chain list", "quote", "challenge", "scan order", "report"],
+)
+def test_answers_in_an_unexpected_form_are_failed_requests(owner, pattern, answer, call):
+    api, client = connect(owner, answers={pattern: answer})
+    with pytest.raises(SapperError) as e:
+        call(client, owner)
+    assert e.value.code == "request_failed" and str(e.value).startswith("Sapper")
+
+
+def test_a_started_scan_without_an_order_id_says_it_was_paid(owner):
+    _, client = connect(owner, answers={r"/scan": httpx.Response(202, json={"status": "queued"})})
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner)
+    assert e.value.code == "request_failed" and "paid with 25 USDG on Robinhood Chain" in str(e.value) and "hello@sapperagents.com" in str(e.value)
+
+
+def test_a_malformed_api_url_is_a_sapper_error():
+    with SapperClient(api_url="https://api.test\n") as client:
+        with pytest.raises(SapperError) as e:
+            client.status(VAULT)
+    assert e.value.code == "unavailable"
+
+
 @pytest.mark.skipif(not shutil.which("anvil"), reason="needs anvil on PATH")
 def test_the_account_signer_sends_an_approval_over_json_rpc_and_waits_for_it():
     port = 18000 + os.getpid() % 1000

@@ -5,8 +5,9 @@ import json
 import os
 import re
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal, Protocol, Union
+from typing import Any, Callable, Iterator, Literal, Protocol, Union
 
 import httpx
 from eth_account import Account
@@ -54,6 +55,15 @@ class SapperError(Exception):
         self.code = code
         self.status = status
         self.approve = approve
+
+
+@contextmanager
+def _reading(answer: str) -> Iterator[None]:
+    """An answer that lacks a field this client reads, or has one of another type, is a failed request."""
+    try:
+        yield
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as err:
+        raise SapperError("request_failed", f"Sapper's {answer} is not in the form this client reads ({type(err).__name__}: {err}).") from err
 
 
 class Signer(Protocol):
@@ -107,26 +117,47 @@ class AccountSigner:
         return _hex(self._account.sign_typed_data(full_message=full).signature)
 
     def _rpc(self, url: str, method: str, params: list[Any]) -> Any:
-        res = self._http.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).json()
-        if "error" in res:
-            raise SapperError("request_failed", f"{method} failed: {res['error'].get('message', res['error'])}")
-        return res["result"]
+        # RPC URLs often carry an API key, so no message here names the endpoint.
+        try:
+            res = self._http.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        except (httpx.HTTPError, httpx.InvalidURL) as err:
+            raise SapperError("unavailable", f"{method} failed: the RPC endpoint could not be reached ({type(err).__name__}). Nothing was charged.") from err
+        if res.status_code != 200:
+            raise SapperError("unavailable", f"{method} failed: the RPC endpoint answered HTTP {res.status_code}. Nothing was charged.", res.status_code)
+        try:
+            body = res.json()
+        except ValueError as err:
+            raise SapperError("request_failed", f"{method} failed: the RPC endpoint answered with a body that is not JSON. Nothing was charged.") from err
+        if not isinstance(body, dict) or ("result" not in body and "error" not in body):
+            raise SapperError("request_failed", f"{method} failed: the RPC endpoint's answer is not a JSON-RPC response. Nothing was charged.")
+        if "error" in body:
+            error = body["error"]
+            said = error.get("message", error) if isinstance(error, dict) else error
+            raise SapperError("request_failed", f"{method} failed: {said}. Nothing was charged.")
+        return body["result"]
+
+    def _quantity(self, url: str, method: str, params: list[Any]) -> int:
+        value = self._rpc(url, method, params)
+        try:
+            return int(value, 16)
+        except (TypeError, ValueError) as err:
+            raise SapperError("request_failed", f"{method} failed: the RPC endpoint answered {value!r}, which is not a quantity. Nothing was charged.") from err
 
     def send_transaction(self, tx: dict[str, Any]) -> str:
         url = self._rpcs.get(tx["chainId"])
         if not url:
             raise SapperError("approval_needed", f"Give AccountSigner an RPC endpoint for chain {tx['chainId']} (rpc_urls) to send the Permit2 approval. Nothing was charged.")
         call = {"from": self.address, "to": to_checksum_address(tx["to"]), "data": tx["data"]}
-        gas_price = int(self._rpc(url, "eth_gasPrice", []), 16)
+        gas_price = self._quantity(url, "eth_gasPrice", [])
         signed = self._account.sign_transaction({
             "chainId": tx["chainId"],
-            "nonce": int(self._rpc(url, "eth_getTransactionCount", [self.address, "pending"]), 16),
+            "nonce": self._quantity(url, "eth_getTransactionCount", [self.address, "pending"]),
             "to": call["to"],
             "data": tx["data"],
             "value": 0,
-            "gas": int(self._rpc(url, "eth_estimateGas", [call]), 16) * 6 // 5,
+            "gas": self._quantity(url, "eth_estimateGas", [call]) * 6 // 5,
             "maxFeePerGas": gas_price * 2,
-            "maxPriorityFeePerGas": min(gas_price, int(self._rpc(url, "eth_maxPriorityFeePerGas", []), 16)),
+            "maxPriorityFeePerGas": min(gas_price, self._quantity(url, "eth_maxPriorityFeePerGas", [])),
         })
         raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
         tx_hash = self._rpc(url, "eth_sendRawTransaction", [_hex(raw)])
@@ -134,7 +165,11 @@ class AccountSigner:
         while time.monotonic() < deadline:
             receipt = self._rpc(url, "eth_getTransactionReceipt", [tx_hash])
             if receipt:
-                if int(receipt["status"], 16) != 1:
+                try:
+                    status = int(receipt["status"], 16)
+                except (KeyError, TypeError, ValueError) as err:
+                    raise SapperError("request_failed", f"The RPC endpoint's receipt for the Permit2 approval {tx_hash} has no status. Nothing was charged.") from err
+                if status != 1:
                     raise SapperError("payment_refused", f"The Permit2 approval {tx_hash} reverted. Nothing was charged.")
                 return tx_hash
             time.sleep(0.5)
@@ -305,12 +340,15 @@ class SapperClient:
     def _request(self, method: str, path: str, **kwargs: Any) -> tuple[int, Any, httpx.Headers]:
         try:
             res = self._http.request(method, f"{self.api_url}{path}", **kwargs)
-        except httpx.HTTPError as err:
+        except (httpx.HTTPError, httpx.InvalidURL) as err:
             raise SapperError("unavailable", f"Sapper could not be reached at {self.api_url}: {err}") from err
         try:
-            return res.status_code, res.json() if res.content else None, res.headers
+            body = res.json() if res.content else None
         except ValueError as err:
             raise SapperError("request_failed", f"Sapper answered {res.status_code} with a body that is not JSON.", res.status_code) from err
+        if body is not None and not isinstance(body, dict):
+            raise SapperError("request_failed", f"Sapper answered {res.status_code} with JSON that is not an object.", res.status_code)
+        return res.status_code, body, res.headers
 
     def home(self) -> dict[str, Any]:
         """The chain Sapper settles on and the chains it watches, read once: {chain_id, chain, chains}."""
@@ -318,7 +356,8 @@ class SapperClient:
             code, body, _ = self._request("GET", "/chains")
             if code != 200 or not isinstance((body or {}).get("settlement"), int):
                 raise SapperError("unavailable", (body or {}).get("error", f"Sapper's chain list failed with HTTP {code}."), code)
-            chains = [{"id": c["id"], "name": c["name"]} for c in body.get("chains") or []]
+            with _reading("chain list"):
+                chains = [{"id": int(c["id"]), "name": str(c["name"])} for c in body.get("chains") or []]
             settlement = body["settlement"]
             name = next((c["name"] for c in chains if c["id"] == settlement), _KNOWN.get(settlement, f"Chain {settlement}"))
             self._home = {"chain_id": settlement, "chain": name, "chains": chains}
@@ -335,10 +374,11 @@ class SapperClient:
         code, body, _ = self._request("GET", f"/contracts/{chain}/{target}")
         if code != 200:
             raise SapperError("not_found" if code == 404 else "request_failed", (body or {}).get("error", f"Status lookup failed with HTTP {code}."), code)
-        return ContractStatus(
-            address=body["address"], chain_id=body["chainId"], chain=body["chain"], state=body["state"], watched=body["watched"],
-            watched_since=body["watchedSince"], pot=body["pot"], findings=body["findings"], last_scan_at=body["lastScanAt"], scanning=body["scanning"],
-        )
+        with _reading("contract status"):
+            return ContractStatus(
+                address=body["address"], chain_id=body["chainId"], chain=body["chain"], state=body["state"], watched=body["watched"],
+                watched_since=body["watchedSince"], pot=body["pot"], findings=body["findings"], last_scan_at=body["lastScanAt"], scanning=body["scanning"],
+            )
 
     def quote(self) -> ScanQuote:
         """What a one-off scan costs now, on each lane a local EVM wallet can pay, in Sapper's order."""
@@ -347,14 +387,17 @@ class SapperClient:
             raise SapperError("unavailable", (body or {}).get("error", "One-off scans are not available right now."), code)
         if code != 200:
             raise SapperError("request_failed", (body or {}).get("error", f"Quote failed with HTTP {code}."), code)
-        return self._priced(body.get("paymentRequired") or read_offer(None, body))
+        with _reading("quote"):
+            offer = body.get("paymentRequired") or read_offer(None, body)
+        return self._priced(offer)
 
     def _priced(self, offer: dict[str, Any]) -> ScanQuote:
         home, name = self.home(), self._chain_name()
         # A lane on any other chain than its own is not one this client signs for.
         chains = {**LANE_CHAINS, "home": home["chain_id"]}
-        signable = [(kind, l) for l in offer.get("accepts") or [] if (kind := kind_of(l)) and chain_id_of(l) == chains[kind]]
-        lanes = [PaymentLane(kind=kind, network=l["network"], chain_id=chain_id_of(l), label=lane_text(l, name), cost=cost_of(l), lane=l) for kind, l in signable]
+        with _reading("payment offer"):
+            signable = [(kind, l) for l in offer.get("accepts") or [] if (kind := kind_of(l)) and chain_id_of(l) == chains[kind]]
+            lanes = [PaymentLane(kind=kind, network=l["network"], chain_id=chain_id_of(l), label=lane_text(l, name), cost=cost_of(l), lane=l) for kind, l in signable]
         if not lanes:
             solana = " (a Solana wallet pays with a stock x402 client)" if offer.get("accepts") else ""
             raise SapperError("no_lane", f"Sapper offers no lane a local EVM wallet can pay right now{solana}. Nothing was signed.")
@@ -428,7 +471,9 @@ class SapperClient:
         code, issued, _ = self._request("GET", "/scan/challenge", params={"target": target, "chain": home["chain_id"]})
         if code != 200:
             raise SapperError("unavailable" if code == 503 else "request_failed", (issued or {}).get("error", f"Sapper did not issue a challenge (HTTP {code})."), code)
-        body = {"target": target, "rules": rules or [], "watchTokens": watch_tokens or [], "disclosureKey": sealed_to, "controller": signer.address, "controlSignature": signer.sign_message(issued["message"]), "challenge": issued["challenge"]}
+        with _reading("challenge"):
+            message, challenge = str(issued["message"]), str(issued["challenge"])
+        body = {"target": target, "rules": rules or [], "watchTokens": watch_tokens or [], "disclosureKey": sealed_to, "controller": signer.address, "controlSignature": signer.sign_message(message), "challenge": challenge}
 
         if not picked:
             code, res, _ = self._request("POST", "/scan", json=body, headers={"sapper-payment": "scan-time"})
@@ -456,7 +501,9 @@ class SapperClient:
             fresh = res_headers.get("payment-required")
             if code == 402 and fresh and not refreshed:
                 refreshed = True
-                repriced = self._priced(read_offer(fresh, res))
+                with _reading("new payment offer"):
+                    fresh_offer = read_offer(fresh, res)
+                repriced = self._priced(fresh_offer)
                 offer = repriced.offer
                 picked = self._pick(repriced, picked.kind)
                 headers = self._pay(signer, picked, offer.get("resource"))
@@ -468,7 +515,7 @@ class SapperClient:
             return self._request("POST", "/scan", json=body, headers=headers)
         except SapperError as err:
             # Once the request is out, Sapper may have settled the payment before the answer was lost.
-            if isinstance(err.__cause__, (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol)):
+            if isinstance(err.__cause__, (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol, httpx.InvalidURL)):
                 raise
             raise SapperError(err.code, f"{err} The payment of {lane.label} may have settled. Before you pay again, look for it in the transfers of {signer.address}; if it is there, write to hello@sapperagents.com.", err.status) from err
 
@@ -489,13 +536,16 @@ class SapperClient:
 
     def _started(self, code: int, res: Any, target: str, chain_id: int, paid: str) -> ScanOrder:
         if code == 202:
+            order = (res or {}).get("order")
+            if not isinstance(order, str) or not _ORDER.fullmatch(order):
+                raise SapperError("request_failed", f"Sapper started a scan, paid with {paid}, but did not answer with its order id. Write to hello@sapperagents.com before you pay again.", code)
             # The scan has started and is paid for, so a failed lookup of its payment transaction only leaves it out.
             try:
-                payment_tx = self.scan_result(res["order"]).payment_tx
+                payment_tx = self.scan_result(order).payment_tx
             except SapperError:
                 payment_tx = None
-            return ScanOrder(order=res["order"], status=res["status"], target=target, chain_id=chain_id, paid=paid, payment_tx=payment_tx, fork_block=res.get("forkBlock"))
-        reason = (res or {}).get("error", f"HTTP {code}")
+            return ScanOrder(order=order, status=str(res.get("status", "queued")), target=target, chain_id=chain_id, paid=paid, payment_tx=payment_tx, fork_block=res.get("forkBlock"))
+        reason = str((res or {}).get("error") or f"HTTP {code}")
         if code == 403 or (code == 400 and "control" in reason.lower()):
             raise SapperError("not_controller", f"{reason} Only the contract's owner, admin or default admin can buy a scan of it. Nothing was charged.", code)
         if code == 402:
@@ -519,17 +569,18 @@ class SapperClient:
     def scan_result(self, order: str) -> ScanResult:
         """Progress of a one-off scan; once done, whether a finding was confirmed and its severity. No finding detail."""
         body = self._order(order)
-        scan = body.get("scan") or {}
-        status = "running" if body["status"] == "queued" and scan.get("status") == "running" else body["status"]
-        found = status in ("finding", "advisory")
-        done = found or status in ("clear", "ended")
-        return ScanResult(
-            order=body["order"], status=status, stage=STAGES.get(status, status), done=done,
-            found=True if found else (False if done else None), advisory=status == "advisory",
-            severity=(body.get("finding") or {}).get("severity") if found else None,
-            report_ready=bool(body.get("disclosure")), target=body["target"], payment_tx=body.get("paymentTx"),
-            fork_block=scan.get("forkBlock"), finished_at=scan.get("finishedAt"), sealed_to=body.get("sealedTo"),
-        )
+        with _reading("scan order"):
+            scan = body.get("scan") or {}
+            status = "running" if body["status"] == "queued" and scan.get("status") == "running" else str(body["status"])
+            found = status in ("finding", "advisory")
+            done = found or status in ("clear", "ended")
+            return ScanResult(
+                order=body["order"], status=status, stage=STAGES.get(status, status), done=done,
+                found=True if found else (False if done else None), advisory=status == "advisory",
+                severity=(body.get("finding") or {}).get("severity") if found else None,
+                report_ready=bool(body.get("disclosure")), target=body["target"], payment_tx=body.get("paymentTx"),
+                fork_block=scan.get("forkBlock"), finished_at=scan.get("finishedAt"), sealed_to=body.get("sealedTo"),
+            )
 
     def wait_for_result(self, order: str, timeout: float = 1200, interval: float = 5, on_update: Callable[[ScanResult], None] | None = None) -> ScanResult:
         """Polls until the scan is done. Scans usually finish within minutes."""
@@ -547,10 +598,13 @@ class SapperClient:
     def open_report(self, order: str, key: Union[Signer, DisclosureKey]) -> dict[str, Any]:
         """Opens the sealed report on this machine. Only the wallet (or key) the scan was bought with can open it."""
         body = self._order(order)
+        with _reading("scan order"):
+            status = str(body["status"])
         if not body.get("disclosure"):
-            pending = body["status"] in ("finding", "replaying")
-            raise SapperError("not_ready", "The report is still being sealed. Try again shortly." if pending else f"This scan has no report ({STAGES.get(body['status'], body['status'])}).")
+            pending = status in ("finding", "replaying")
+            raise SapperError("not_ready", "The report is still being sealed. Try again shortly." if pending else f"This scan has no report ({STAGES.get(status, status)}).")
         own = key if isinstance(key, DisclosureKey) else self.disclosure_key(key)
         if body.get("sealedTo") and body["sealedTo"] != own.public_key:
             raise SapperError("wrong_key", f"This report is sealed to {body['sealedTo']}, and this key is {own.public_key}. Use the wallet the scan was bought with.")
-        return json.loads(open_sealed(body["disclosure"], own))
+        with _reading("sealed report"):
+            return json.loads(open_sealed(body["disclosure"], own))

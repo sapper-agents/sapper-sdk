@@ -1,11 +1,12 @@
 import asyncio
 import json
 
+import httpx
 from agents.tool_context import ToolContext
 from eth_account import Account
 from fake_api import FakeApi
 
-from sapper_agents import SapperClient, signer_from_account
+from sapper_agents import AccountSigner, SapperClient, signer_from_account
 from sapper_agents.openai_agents import sapper_tools
 
 VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
@@ -64,3 +65,21 @@ def test_on_elysium_the_scan_tool_returns_the_approval_with_nothing_charged(vect
     client = SapperClient(api_url="https://api.test", http=api.client(), lane="elysium")
     out = invoke(sapper_tools(client=client, signer=signer_from_account(owner))[2], {"contract": VAULT, "rules": None, "scan_time": None})
     assert out.startswith("Sapper: ") and "Nothing was charged. Send one transaction on Elysium" in out and not api.orders
+
+
+def test_tools_answer_in_words_when_an_answer_is_unexpected_or_a_node_fails(vectors):
+    owner = Account.from_key(vectors["privateKey"])
+    order = "3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10"
+    api = FakeApi(answers={r"/contracts/.*": httpx.Response(200, json={"address": VAULT}), r"/scan/[0-9a-f-]{36}": httpx.Response(200, json=[order])})
+    check, result = sapper_tools(client=SapperClient(api_url="https://api.test", http=api.client()))
+    assert invoke(check, {"contract": VAULT, "chain_id": None}).startswith("Sapper: Sapper's contract status")
+    assert invoke(result, {"order": order}).startswith("Sapper: Sapper answered 200 with JSON that is not an object")
+
+    def refuse(request):
+        raise httpx.ConnectError("connection refused")
+
+    api = FakeApi(chain_id=99901, controllers={VAULT: owner.address})
+    signer = AccountSigner(owner, {99901: "https://rpc.test/v2/SECRETKEY"}, http=httpx.Client(transport=httpx.MockTransport(refuse)))
+    scan = sapper_tools(client=SapperClient(api_url="https://api.test", http=api.client(), lane="elysium"), signer=signer, approve=True)[2]
+    out = invoke(scan, {"contract": VAULT, "rules": None, "scan_time": None})
+    assert out.startswith("Sapper: eth_gasPrice failed: the RPC endpoint could not be reached") and "SECRETKEY" not in out and not api.orders

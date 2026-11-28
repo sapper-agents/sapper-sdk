@@ -1,5 +1,6 @@
 import json
 
+import httpx
 from eth_account import Account
 from fake_api import FakeApi
 from langchain_core.messages import AIMessage
@@ -7,6 +8,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
+from sapper_agents import AccountSigner
 
 VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
 
@@ -53,3 +55,24 @@ def test_a_contract_the_wallet_does_not_control_is_refused_in_plain_words(vector
     scan = SapperToolkit(client=client, signer=signer_from_account(owner)).get_tools()[2]
     out = scan.invoke({"contract": VAULT})
     assert out.startswith("Sapper: ") and "Nothing was charged" in out
+
+
+def test_tools_answer_in_words_when_an_answer_is_unexpected_or_a_node_fails(vectors):
+    owner = Account.from_key(vectors["privateKey"])
+    order = "3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10"
+    potless = {"address": VAULT, "chainId": 4663, "chain": "Robinhood Chain", "state": "watched", "watched": True, "watchedSince": 1, "pot": {"available": "1 USDG"}, "findings": {"confirmed": 0, "settled": 0}, "lastScanAt": None, "scanning": False}
+    for status in ({"address": VAULT}, potless):
+        api = FakeApi(answers={r"/contracts/.*": httpx.Response(200, json=status), r"/scan/[0-9a-f-]{36}": httpx.Response(200, json={"order": order})})
+        check, result = SapperToolkit(client=SapperClient(api_url="https://api.test", http=api.client())).get_tools()
+        assert check.invoke({"contract": VAULT}).startswith("Sapper: Sapper's ")
+        assert result.invoke({"order": order}).startswith("Sapper: Sapper's scan order")
+
+    api = FakeApi(chain_id=99901, controllers={VAULT: owner.address})
+    down = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503, text="<html>down</html>")))
+    signer = AccountSigner(owner, {99901: "https://rpc.test/v2/SECRETKEY"}, http=down)
+    scan = SapperToolkit(client=SapperClient(api_url="https://api.test", http=api.client(), lane="elysium"), signer=signer, approve=True).get_tools()[2]
+    out = scan.invoke({"contract": VAULT})
+    assert out.startswith("Sapper: eth_gasPrice failed: the RPC endpoint answered HTTP 503") and "SECRETKEY" not in out and not api.orders
+
+    with SapperClient(api_url="https://api.test\n") as unreachable:
+        assert SapperToolkit(client=unreachable).get_tools()[0].invoke({"contract": VAULT}).startswith("Sapper: Sapper could not be reached")
