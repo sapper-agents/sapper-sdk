@@ -4,11 +4,26 @@ Sapper for [ElizaOS](https://github.com/elizaOS/eliza) agents. Before your agent
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today, and an action that needs a route not open yet answers that it opens with the Elysium release.
+## Install
 
-## Install from a clone
+In your agent's project, on Node 24:
 
-The plugin and the client it builds on are not on npm yet. Pack both from this repository with Node 24:
+```sh
+npm install @sapper-agents/plugin-sapper
+```
+
+The client the plugin is built on, `@sapper-agents/client`, comes with it. Add the plugin to the character:
+
+```json
+{
+  "name": "Treasurer",
+  "plugins": ["@sapper-agents/plugin-sapper"]
+}
+```
+
+### From a clone
+
+To build the plugin yourself, pack it and the client from this repository:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -20,15 +35,6 @@ Then install the two tarballs together in your agent's project:
 
 ```sh
 npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz /path/to/sapper-sdk/agents/typescript/plugin-sapper/sapper-agents-plugin-sapper-0.1.0.tgz
-```
-
-Add it to the character:
-
-```json
-{
-  "name": "Treasurer",
-  "plugins": ["@sapper-agents/plugin-sapper"]
-}
 ```
 
 ## What it adds
