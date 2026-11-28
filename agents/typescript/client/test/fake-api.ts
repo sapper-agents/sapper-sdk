@@ -1,5 +1,5 @@
-// A stand-in for Sapper's public API that checks payments and signatures the way the real door does, so the
-// packages can be tested without a chain. Sapper's own API tests run the client against the real door.
+// A stand-in for Sapper's public API that checks payments and signatures the way the real API does, so the
+// packages can be tested without a chain. Sapper's own API tests run the client against the real one.
 import sodium from "libsodium-wrappers";
 import { encodeFunctionData, erc20Abi, getAddress, verifyMessage, verifyTypedData, type Address, type Hex } from "viem";
 import { eip3009Types, permit2Types, PERMIT2, X402_PERMIT2_PROXY } from "../src/pay.js";
@@ -25,7 +25,7 @@ export type FakeOptions = {
   scanTime?: Record<string, number>;
   /** The first $SAPR payment is refused with a fresh offer, as when its quote expired. */
   expireFirstQuote?: boolean;
-  /** Fields that replace the Permit2 approval the door asks for, as a door that went wrong would. */
+  /** Fields that replace the Permit2 approval the API asks for, as a faulty API would. */
   approval?: { to?: string; data?: Hex; value?: string };
   /** The message the challenge asks the controller to sign, in place of the real one. */
   challengeMessage?: string;

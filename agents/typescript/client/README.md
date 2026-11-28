@@ -2,7 +2,7 @@
 
 Check a smart contract with Sapper before your agent touches it, and buy a one-off scan of contracts your agent controls.
 
-Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts, and bounties settle on the chain Sapper settles on. This package is the TypeScript client, with ready-made tools for the OpenAI Agents SDK. Framework packages build on it: [`@sapper-agents/agentkit`](https://www.npmjs.com/package/@sapper-agents/agentkit) for Coinbase AgentKit and [`@sapper-agents/plugin-sapper`](https://www.npmjs.com/package/@sapper-agents/plugin-sapper) for ElizaOS.
+Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts, and bounties settle from the owner's pot on chain. This package is the TypeScript client, with ready-made tools for the OpenAI Agents SDK. Framework packages build on it: [`@sapper-agents/agentkit`](https://www.npmjs.com/package/@sapper-agents/agentkit) for Coinbase AgentKit and [`@sapper-agents/plugin-sapper`](https://www.npmjs.com/package/@sapper-agents/plugin-sapper) for ElizaOS.
 
 **Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today: `quote()` works now, and a route that is not open yet fails with `SapperError("unavailable")` saying it opens with the Elysium release.
 
@@ -36,7 +36,7 @@ const status = await sapper.status("0x5FbDB2315678afecb367f032d93F642f64180aa3")
 
 ## Scan a contract you control
 
-A one-off scan is bought from a wallet that is the contract's owner, admin or default admin. The key stays in your process: only signatures leave it. Before anything is signed, `quote()` shows what a scan costs on each way to pay Sapper offers now, for example "25 USDC on Elysium".
+A one-off scan is bought from a wallet that is the contract's owner, admin or default admin. The key stays in your process: only signatures leave it. `quote()` shows what a scan costs on each payment lane Sapper offers, for example "25 USDC on Elysium", before anything is signed.
 
 ```ts
 import { privateKeyToAccount } from "viem/accounts";
@@ -52,7 +52,7 @@ if (result.found) {
 }
 ```
 
-The control proof is a signature over a one-time challenge from Sapper, so no payment detail is needed to prove you control the contract; the client signs only a challenge for the contract you scan. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. $SAPR pays only when you name it:
+The wallet proves it controls the contract by signing a one-time challenge from Sapper, and the client signs a challenge only for the contract you scan. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. $SAPR pays only when you name it:
 
 | `lane` | Pays |
 | --- | --- |
@@ -61,11 +61,13 @@ The control proof is a signature over a one-time challenge from Sapper, so no pa
 | `sapr` | $SAPR on Elysium at its quoted discount, by a Permit2 signature |
 | `home` | The settlement asset on the chain Sapper settles on, where that asset takes EIP-3009 |
 
-A Permit2 lane needs one approval of the token to Permit2 the first time. `scan` stops with `SapperError("approval_needed")` and the exact transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve: true` and the signer sends it, then pays. The client accepts only an approval of Permit2 for exactly the payment's amount, and `signerFromAccount` sends it only through an endpoint that serves the lane's chain: Elysium's public RPC, or the one you pass in `rpcUrls`.
+A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of the token, and the payment uses it up. Without one, `scan` stops with `SapperError("approval_needed")` and that transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve: true` and the signer sends it, then pays. The client accepts no other approval, and `signerFromAccount` sends it only through an endpoint that serves the lane's chain: Elysium's public RPC, or the one you pass in `rpcUrls`.
 
 `pay: "scan-time"` pays with the scan time your wallet's $SAPR has built up instead of a transfer. Solana lanes are left to a stock x402 client with a Solana wallet.
 
-Before any request, `scan` refuses an argument it does not take: an address whose mixed case fails its EIP-55 checksum, an unknown `lane` or `pay`, or rules outside what a scan takes. Before signing anything, it refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most. A wallet that does not control the contract is refused before payment settles. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
+Before any request, `scan` refuses an argument it does not take: an address whose mixed case fails its EIP-55 checksum, an unknown `lane` or `pay`, or rules outside what a scan takes. Before signing anything, it refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). A wallet that does not control the contract is refused before payment settles.
+
+On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
 
 The report is sealed to a key derived from your wallet's signature, the same key the Sapper console and `@sapper-agents/mcp` use. Only that wallet opens it. `scanResult` returns found or not found and the severity; finding details never appear outside the sealed report.
 
@@ -91,7 +93,7 @@ Needs `@openai/agents` and `zod` 4. Without a signer the agent gets the free too
 | Option | Default | |
 | --- | --- | --- |
 | `apiUrl` | `https://api.sapperagents.com` | An http or https URL |
-| `chainId` | the chain Sapper settles on, read from the API | Chain checked by `status` when none is given. While the API does not list its chains, also the chain a quote's own lane must pay on; on Sapper's API that is Robinhood Chain, 4663 |
+| `chainId` | the chain Sapper settles on, read from the API | Chain `status` checks when none is given. Until the API lists its chains, the offer's own lane pays only on this chain, which on Sapper's API defaults to Robinhood Chain (4663) |
 | `maxPrice` | `25_000_000n` | Highest price paid for one scan, whatever the lane, as a bigint in millionths of a dollar: `25_000_000n` is $25. At least `10_000n`, one cent |
 | `lane` | the first lane the wallet can sign, other than `sapr` | `base`, `elysium`, `sapr` or `home` |
 | `fetch` | `globalThis.fetch` | |

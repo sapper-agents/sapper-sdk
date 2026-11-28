@@ -20,7 +20,7 @@ const PUBLIC_RPC: Record<number, string> = { 99901: "https://rpc.elysium.kinetiq
 const KNOWN: Record<number, string> = { 8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain" };
 // The chain each lane pays on. The home lane pays on the chain Sapper settles on.
 const LANE_CHAINS: Record<Exclude<LaneKind, "home">, number> = { base: 8453, elysium: 99901, sapr: 99901 };
-// The chain Sapper's own API settles on while it does not list its chains, which it does from the Elysium release.
+// The chain Sapper's own API settles on until it lists its chains, with the Elysium release.
 const SETTLES_ON: Record<string, number> = { [DEFAULT_API_URL]: 4663 };
 // secp256k1's group order: a private key is a number from 1 to this, exclusive.
 const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
@@ -60,7 +60,7 @@ export type SapperSigner = {
 
 /**
  * Wraps a viem account, for example `privateKeyToAccount(key)`. With an RPC endpoint for the payment's chain (Elysium's
- * public one is built in) it can also send the Permit2 approval a payment on Elysium needs once.
+ * public one is built in) it can also send the Permit2 approval a payment on Elysium needs.
  */
 export function signerFromAccount(account: LocalAccount | Pick<LocalAccount, "address" | "signMessage" | "signTypedData">, options: { rpcUrls?: Record<number, string> } = {}): SapperSigner {
   const rpcs = { ...PUBLIC_RPC, ...options.rpcUrls };
@@ -130,7 +130,7 @@ export type ScanResult = {
   status: ScanStatus;
   stage: string;
   done: boolean;
-  /** True once a finding is confirmed by an independent replay or reported as an advisory, false when the scan ended without one, null while it runs. */
+  /** True once a staked Checker's replay confirms a finding or Sapper reports an advisory, false when the scan ended without one, null while it runs. */
   found: boolean | null;
   /** The finding depends on HyperCore, which a fork cannot reproduce, so no replay confirmed it. */
   advisory: boolean;
@@ -165,8 +165,8 @@ const STAGES: Record<ScanStatus, string> = {
   paid: "Payment settled, waiting for a scanner",
   queued: "Waiting for a scanner",
   running: "Scanning on a private fork",
-  replaying: "Replaying a candidate finding independently",
-  finding: "Finding confirmed by an independent replay. Report sealed to the buyer's key",
+  replaying: "A staked Checker is replaying a candidate finding",
+  finding: "Finding confirmed by a staked Checker's replay. Report sealed to the buyer's key",
   advisory: "Advisory finding: it runs through HyperCore, which a fork cannot reproduce, so no replay confirmed it. Report sealed to the buyer's key",
   clear: "No finding in this scan",
   ended: "Scan ended without a finding",
@@ -258,7 +258,7 @@ export type ScanOptions = {
   lane?: LaneKind;
   /** "scan-time" pays with the scan time the wallet's $SAPR has built up, instead of a transfer. */
   pay?: "x402" | "scan-time";
-  /** Send the Permit2 approval a lane asks for (once, for the exact amount) through the signer, then pay. Default off. */
+  /** Send the Permit2 approval a lane asks for, for the payment's exact amount, through the signer, then pay. Default off. */
   approve?: boolean;
 };
 
@@ -478,7 +478,7 @@ export class SapperClient {
         approvedIn = await signer.sendTransaction(approve);
         continue;
       }
-      // A $SAPR quote can expire between the offer and the payment: the door answers with a fresh offer.
+      // A $SAPR quote can expire between the offer and the payment: Sapper then answers with a fresh offer.
       const fresh = res.headers.get("payment-required");
       if (res.status === 402 && fresh && !refreshed) {
         refreshed = true;

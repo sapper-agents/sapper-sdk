@@ -46,9 +46,9 @@ AgentKit prefixes each name with the provider class, so the model sees `SapperAc
 
 ## Paying for scans
 
-`scan_contract` proves control by signing Sapper's one-time challenge with the AgentKit wallet, which must be the contract's owner, admin or default admin, and pays from the same wallet on the first lane in Sapper's offer it can sign: USDC on Base, USDC or $SAPR on Elysium through Permit2, or the settlement asset where it takes EIP-3009. Pass `lane` to choose one. The model can also ask to pay with the wallet's scan time.
+`scan_contract` proves control by signing Sapper's one-time challenge with the AgentKit wallet, which must be the contract's owner, admin or default admin. It pays from the same wallet on the first lane in Sapper's offer it can sign: USDC on Base, USDC on Elysium through Permit2, or the settlement asset where it takes EIP-3009. Pass `lane` to choose one; $SAPR on Elysium pays only when `lane` names it. The model can also ask to pay with the wallet's scan time.
 
-A Permit2 lane needs one approval of the token the first time. By default the action returns that transaction and charges nothing. `sapperActionProvider({ approve: true })` lets it send the approval, for the exact amount, when the wallet is on the payment's chain.
+A Permit2 lane needs an approval of Permit2 for exactly the payment's amount, and the payment uses it up. Without one, the action returns the approval transaction by default and charges nothing. `sapperActionProvider({ approve: true })` lets it send the approval when the wallet is on the payment's chain.
 
 Wallet providers that sign with a key-held account can pay; this package is tested with `ViemWalletProvider`. Smart-account providers can check contracts but cannot pay, and the action says so before anything is sent.
 
@@ -66,7 +66,7 @@ import { openReport } from "@sapper-agents/agentkit";
 const report = await openReport(walletProvider, orderId);   // reproduction, measured impact, suggested patch
 ```
 
-## Notes
+## Compatibility
 
 - Built against `@coinbase/agentkit` 0.10.4. Compile your own action providers with `experimentalDecorators` and `emitDecoratorMetadata`; this package ships compiled.
 - AgentKit 0.10.4 reports wallet and action events to Coinbase without awaiting the request. When that endpoint refuses an event, Node sees an unhandled rejection; add a `process.on("unhandledRejection", ...)` handler if your app has none.

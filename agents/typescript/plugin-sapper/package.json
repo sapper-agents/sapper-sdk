@@ -1,7 +1,7 @@
 {
   "name": "@sapper-agents/plugin-sapper",
   "version": "0.1.0",
-  "description": "Sapper for ElizaOS agents: knows whether Sapper watches a contract before the agent touches it, and buys one-off scans of contracts the agent controls.",
+  "description": "Sapper for ElizaOS: your agent knows whether Sapper watches a contract before it touches it, and can buy one-off scans of contracts its wallet controls.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

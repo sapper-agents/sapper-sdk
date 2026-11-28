@@ -1,7 +1,7 @@
 {
   "name": "@sapper-agents/client",
   "version": "0.1.0",
-  "description": "Check a smart contract with Sapper from your own code or agent: public watch status, one-off scans paid over x402, sealed reports opened with your key.",
+  "description": "Check a smart contract with Sapper before your agent touches it, and buy a one-off scan of contracts your agent controls.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
