@@ -9,7 +9,7 @@ export type Session = Awaited<ReturnType<typeof connect>>;
 // Sapper's settlement gate on each chain, as contracts/deployments in sapper-contracts records it. Every other
 // address the kit sends to, and every bond, is read from the gate, so Sapper's API can list work but cannot point a
 // key at other contracts.
-export const GATES: Record<number, Address> = { 4663: "0xa370f7ef57772ca1371c7646501028baedc5e519" };
+export const GATES: Record<number, Address> = { 4663: "0xa370f7ef57772ca1371c7646501028baedc5e519", 99901: "0xa370f7ef57772ca1371c7646501028baedc5e519" };
 
 const NAMES: Record<number, string> = { 4663: "Robinhood Chain", 99901: "Elysium", 999: "HyperEVM", 8453: "Base" };
 export const chainName = (id: number) => NAMES[id] ?? `chain ${id}`;
