@@ -9,7 +9,7 @@ import { ERRORS } from "../src/abi";
 import { connect, explain, forkFor, GATES, sapperOn } from "../src/chain";
 import { breaker } from "../src/breaker";
 import { checker } from "../src/checker";
-import { ballot, bundleHash, commitmentOf, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
+import { ANVIL_VERSION, assertAnvil, ballot, bundleHash, commitmentOf, evaluate, fork, FORK_GAS_LIMITS, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
 import { isRevert } from "../src/replay/rules";
 
 const CONTRACTS = new URL("../../contracts/out/", import.meta.url);
@@ -217,26 +217,59 @@ test("a bundle that reproduces measures to its pinned result hash", async () => 
   expect(resultHash(m)).toBe("0x44d8ae8b1e7fe182fc88d5f24407cbefd7e2b46897d8453b99685d015c4e44a4");
 }, 60_000);
 
-test("a fork of HyperEVM takes its 30M block gas limit, and a fork of the wrong chain is refused", async () => {
-  const upstream = await startAnvil(["--chain-id", "999", "--gas-limit", "2000000"]);
-  try {
-    await createTestClient({ mode: "anvil", transport: http(upstream.url) }).mine({ blocks: 3 });
-    const f = await fork({ upstream: upstream.url, block: 2, chainId: 999 });
+test("forks of HyperEVM and its testnet take the 30M block gas limit, and a fork of the wrong chain is refused", async () => {
+  for (const chainId of [998, 999]) {
+    const upstream = await startAnvil(["--chain-id", String(chainId), "--gas-limit", "2000000"]);
     try {
-      expect((await f.pub.getBlock()).gasLimit).toBe(30_000_000n);
-      const from = "0x00000000000000000000000000000000000000aa" as Address;
-      await f.test.impersonateAccount({ address: from });
-      await f.test.setBalance({ address: from, value: parseEther("1") });
-      const hash = (await f.test.request({ method: "eth_sendTransaction" as never, params: [{ from, to: from, data: "0x", value: "0x0", gas: "0x1c9c380", gasPrice: "0x0" }] as never })) as Hex;
-      expect((await mined(f, hash)).status).toBe("success");
+      await createTestClient({ mode: "anvil", transport: http(upstream.url) }).mine({ blocks: 3 });
+      const f = await fork({ upstream: upstream.url, block: 2, chainId });
+      try {
+        expect({ chainId, gasLimit: (await f.pub.getBlock()).gasLimit }).toEqual({ chainId, gasLimit: 30_000_000n });
+        const from = "0x00000000000000000000000000000000000000aa" as Address;
+        await f.test.impersonateAccount({ address: from });
+        await f.test.setBalance({ address: from, value: parseEther("1") });
+        const hash = (await f.test.request({ method: "eth_sendTransaction" as never, params: [{ from, to: from, data: "0x", value: "0x0", gas: "0x1c9c380", gasPrice: "0x0" }] as never })) as Hex;
+        expect((await mined(f, hash)).status).toBe("success");
+      } finally {
+        await f.stop();
+      }
     } finally {
-      await f.stop();
+      upstream.proc.kill();
     }
-    await expect(fork({ upstream: url, block: 1, chainId: 999 })).rejects.toThrow("upstream RPC serves chain 4663, the fork needs chain 999");
-  } finally {
-    upstream.proc.kill();
   }
+  await expect(fork({ upstream: url, block: 1, chainId: 999 })).rejects.toThrow("upstream RPC serves chain 4663, the fork needs chain 999");
 }, 60_000);
+
+// The engine is sapper-replay's, changed only there: each file is the blob that repository holds at 618eace, as
+// `git ls-tree 618eace src/` lists it. index.ts is the kit's own, exporting what the kit vendors.
+const ENGINE: Record<string, string> = {
+  "anvil.ts": "c86507323355b8f7cfd2b305fc828522c737c081",
+  "bundle.ts": "63a6b0926b0a72775ba44e0b171bc1cc8b809cae",
+  "commitment.ts": "fe8065f66fc4f344a3fa7742e6da0a44a569ad82",
+  "hypercore.ts": "e9cafad101ec5409161c6f65f6542fc2bd54f7f9",
+  "probe.ts": "9a758f6b7898f4dfdd13ce208cbc86c5cb86facc",
+  "replay.ts": "b041014ef58d9efe6c03840051cacea169356dae",
+  "rubric.ts": "bf4c0fd4cc872284d653e0401a56e55faf981990",
+  "rules.ts": "c0989517864d97dfe95310580c849d83270e570f",
+  "seed.ts": "e5aa9b543463dcea20431897223f6113aed1b8c3",
+  "timelock.ts": "04ecce4cfa7332cfc9c5491d9062cca7cd4b325d",
+  "v4/artifacts.json": "c5e90571680828eee71f5bf184b684b901d9ab26",
+};
+
+test("the vendored engine is sapper-replay 618eace's, file for file", async () => {
+  const dir = new URL("../src/replay/", import.meta.url);
+  const blob = (bytes: Uint8Array) => new Bun.CryptoHasher("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+  const files = [...new Bun.Glob("**/*").scanSync(dir.pathname)].filter((f) => f !== "index.ts").sort();
+  const held = Object.fromEntries(await Promise.all(files.map(async (f) => [f, blob(await Bun.file(new URL(f, dir)).bytes())] as const)));
+  expect(held).toEqual(ENGINE);
+});
+
+// Result hashes depend on the block gas limit and on how anvil executes and mines, so every Checker forks alike.
+test("forks use the engine's gas limits and need its anvil release, which this machine runs", async () => {
+  expect(FORK_GAS_LIMITS).toEqual({ 998: 30_000_000, 999: 30_000_000 });
+  expect(ANVIL_VERSION).toBe("1.8.1");
+  await assertAnvil();
+});
 
 test("a read that fails in transport stops the replay, and a revert or an EVM halt stays a result", async () => {
   const upstream = await startAnvil(["--chain-id", "4663"]);
@@ -404,6 +437,7 @@ test("a root cause is the target and its entry points, whatever the arguments, o
   const reordered: Bundle = { ...base, calls: [{ to: t, data: "0x22222222ff", value: "1" }, { to: t, data: "0x11111111", value: "0" }], claim: { kind: "invariant", invariantId: "a" } };
   expect(rootCause(reordered)).toBe(rootCause(base));
   expect(rootCause({ ...base, calls: [{ to: t, data: "0x33333333", value: "0" }] })).not.toBe(rootCause(base));
+  expect(rootCause({ ...base, calls: [{ to: t, data: "0xABCDEF12", value: "0" }] })).toBe(rootCause({ ...base, calls: [{ to: t, data: "0xabcdef12", value: "0" }] }));
   const bare: Bundle = { ...base, calls: [{ create: "0x6000", data: "0x", value: "0" }] };
   expect(rootCause({ ...bare, claim: { kind: "invariant", invariantId: "a" } })).not.toBe(rootCause(bare));
 });
