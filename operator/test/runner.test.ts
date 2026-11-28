@@ -4,6 +4,7 @@ import { createPublicClient, createTestClient, createWalletClient, encodeFunctio
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
+import { GATES, sapperOn } from "../src/chain";
 import { checker } from "../src/checker";
 import { ballot, bundleHash, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
 import { isTransportError } from "../src/replay/transport";
@@ -142,7 +143,7 @@ afterAll(() => anvil?.kill());
 
 test("the runner stakes, replays a real bundle on a fresh fork, commits and reveals", async () => {
   const state = `${tmpdir()}/sapper-checker-${process.pid}.json`;
-  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, statePath: state, log: quiet });
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: quiet });
   await runner.stake(STAKE);
   expect(await runner.status()).toMatchObject({ stake: STAKE, drawable: true, strikes: 0 });
 
@@ -160,7 +161,7 @@ test("the runner stakes, replays a real bundle on a fresh fork, commits and reve
 
   // The salt waits on disk: a runner started after a crash reveals what the first one committed.
   await warp(6 * 60);
-  const restarted = await checker({ rpc: url, key: KEYS[ME]!, api, statePath: state, log: quiet });
+  const restarted = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: quiet });
   await restarted.tick();
   const revealed = await voteOf(findingId);
   expect(revealed.revealed).toBe(true);
@@ -172,6 +173,30 @@ test("the runner stakes, replays a real bundle on a fresh fork, commits and reve
   expect(revealed.resultHash).toBe(resultHash(again));
   expect(rate(bundle, again, [], net.prices)).toMatchObject({ severity: "Critical", gainUsd: 36_000 });
 }, 120_000);
+
+test("the contracts and bonds come from the gate on chain, and a chain without a record needs one named", async () => {
+  const on = await sapperOn(url, net.contracts.gate);
+  expect(on.chainId).toBe(CHAIN_ID);
+  expect(on.contracts).toEqual({
+    gate: net.contracts.gate, checkerNet: net.contracts.checkerNet, operators: null, pot: net.contracts.pot,
+    stakeToken: { address: net.contracts.bountyToken, symbol: "TUSD", decimals: 6 }, bonds: { Critical: 0n, High: 0n, Medium: 0n, Low: 0n },
+  });
+  const other = await startAnvil(["--chain-id", "31337"]);
+  try {
+    await expect(checker({ rpc: other.url, key: KEYS[ME]!, api, log: quiet })).rejects.toThrow("This kit has no record of Sapper's contracts on chain 31337. Pass the settlement gate's address there (SAPPER_GATE or --gate) to use them.");
+  } finally {
+    other.proc.kill();
+  }
+});
+
+test("the recorded gates are the ones in the contracts' deployment records", async () => {
+  const records: Record<number, string> = {};
+  for await (const file of new Bun.Glob("*.json").scan(new URL("../../contracts/deployments/", import.meta.url).pathname)) {
+    const d = await Bun.file(new URL(`../../contracts/deployments/${file}`, import.meta.url)).json();
+    records[d.chainId] = d.SapperSettlementGate.toLowerCase();
+  }
+  expect(records).toEqual(GATES);
+});
 
 // Checkers only agree when every engine measures a bundle to the same hash, so this one is pinned: a change to the
 // engine that moves it changes every Checker's vote.
@@ -229,7 +254,7 @@ test("a read that fails in transport stops the replay, and a revert or an EVM ha
 }, 60_000);
 
 test("no bundle on file, or one that is not the claimed one, is voted as a failed replay", async () => {
-  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, log: quiet });
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, log: quiet });
   const bundle = await drain(parseEther("1"));
   const unfiled = await claim(bundle);
   const swapped = await claim(bundle, keccak256(toHex("some other bundle")));
@@ -244,7 +269,7 @@ test("no bundle on file, or one that is not the claimed one, is voted as a faile
 
 test("a missed window is reported and never revealed late", async () => {
   const lines: string[] = [];
-  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, log: (l) => lines.push(l) });
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, log: (l) => lines.push(l) });
   const bundle = await drain(parseEther("2"));
   const findingId = await claim(bundle);
   packages.set(findingId, { bundle, rules: [], watchTokens: [], prices: net.prices });

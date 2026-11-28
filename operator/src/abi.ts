@@ -12,6 +12,9 @@ export const gateAbi = parseAbi([
   "function cancelBond(bytes32 findingId)",
   "function bondOf(bytes32 findingId, address operator) view returns (Bond)",
   "function bondFor(uint8 severity) view returns (uint256)",
+  "function checkerNet() view returns (address)",
+  "function operators() view returns (address)",
+  "function pot() view returns (address)",
   "function bondCredit(address operator) view returns (uint256)",
   "function withdrawBondCredit(uint256 amount)",
 ]);
@@ -31,6 +34,7 @@ export const checkerNetAbi = parseAbi([
   "function pendingRound(bytes32 findingId) view returns (Pending)",
   "function draw(bytes32 findingId)",
   "function sapperRun(address checker) view returns (bool)",
+  "function stakeToken() view returns (address)",
   "function stake(uint256 amount)",
   "function requestUnstake(uint256 amount)",
   "function withdrawStake()",

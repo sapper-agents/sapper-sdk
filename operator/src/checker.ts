@@ -11,6 +11,8 @@ export type CheckerOptions = {
   archiveRpc?: string;
   key: Hex;
   api: Api;
+  // Sapper's settlement gate, for a chain this kit has no record of. The other contracts are read from it.
+  gate?: Address;
   // Salts wait here between commit and reveal. Lose the file and the reveal is lost with it.
   statePath?: string;
   fromBlock?: number;
@@ -50,12 +52,11 @@ const randomSalt = () => keccak256(toHex(crypto.getRandomValues(new Uint8Array(3
 // Runs one staked Checker key: finds the rounds and dispute votes it is drawn for, replays each
 // finding on a fresh fork and commits, then reveals when the window opens.
 export async function checker(opts: CheckerOptions) {
-  const net = await opts.api.network();
-  const session = connect(opts.rpc, opts.key, net);
-  const { pub, address: me } = session;
+  const session = await connect(opts.rpc, opts.key, opts.gate);
+  const { pub, address: me, contracts } = session;
   const log = opts.log ?? console.log;
-  const netAt = net.contracts.checkerNet;
-  const gateAt = net.contracts.gate;
+  const netAt = contracts.checkerNet;
+  const gateAt = contracts.gate;
   const file = opts.statePath ? Bun.file(opts.statePath) : null;
   const state: State = file && (await file.exists()) ? await file.json() : { block: opts.fromBlock != null ? opts.fromBlock - 1 : null, entries: {} };
   const save = async () => void (opts.statePath && (await Bun.write(opts.statePath, JSON.stringify(state, null, 2))));
@@ -188,7 +189,7 @@ export async function checker(opts: CheckerOptions) {
   }
 
   async function run(signal?: AbortSignal, intervalMs = 3_000) {
-    log(`checker ${me} on chain ${net.chainId}`);
+    log(`checker ${me} on chain ${session.chainId}`);
     while (!signal?.aborted) {
       await tick().catch((err) => log(err instanceof Error ? err.message : String(err)));
       await Bun.sleep(intervalMs);
@@ -199,22 +200,22 @@ export async function checker(opts: CheckerOptions) {
     const [record, eligible, earned] = await Promise.all([
       pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: "checkerOf", args: [me] }),
       pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: "isEligible", args: [me] }),
-      pub.readContract({ address: net.contracts.pot, abi: potAbi, functionName: "earningsOf", args: [me] }),
+      pub.readContract({ address: contracts.pot, abi: potAbi, functionName: "earningsOf", args: [me] }),
     ]);
     return { address: me, stake: record.stake, pendingUnstake: record.pending, strikes: record.strikes, removed: record.removed, drawable: eligible, unpaid: earned };
   }
 
   async function stake(amount: bigint) {
-    await session.approve(net.stakeToken.address, netAt, amount);
+    await session.approve(contracts.stakeToken.address, netAt, amount);
     return session.send(netAt, checkerNetAbi, "stake", [amount]);
   }
 
   // Moves what the pot owes this key to the key's own address.
   async function collect() {
-    const owed = await pub.readContract({ address: net.contracts.pot, abi: potAbi, functionName: "earningsOf", args: [me] });
-    if (owed > 0n) await session.send(net.contracts.pot, potAbi, "withdrawEarnings", [owed]);
+    const owed = await pub.readContract({ address: contracts.pot, abi: potAbi, functionName: "earningsOf", args: [me] });
+    if (owed > 0n) await session.send(contracts.pot, potAbi, "withdrawEarnings", [owed]);
     return owed;
   }
 
-  return { address: me, tick, run, status, stake, collect, entries: () => Object.values(state.entries) };
+  return { address: me, contracts, tick, run, status, stake, collect, entries: () => Object.values(state.entries) };
 }

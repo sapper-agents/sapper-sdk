@@ -4,19 +4,20 @@ import { claimMessage, seal, type Api } from "./api";
 import { archiveFor, connect } from "./chain";
 import { bundle as bundleSchema, bundleHash, fork, rate, replay, SEVERITY, type Bundle, type Rule, type Severity } from "./replay";
 
-export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; log?: (line: string) => void };
+// `gate` is Sapper's settlement gate, for a chain this kit has no record of.
+export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; gate?: Address; log?: (line: string) => void };
 
 // One operator key that claims findings itself: register behind an ERC-8004 agent, bond a claim,
 // file its bundle sealed to Sapper's vault key, claim on chain and follow the payout.
 export async function breaker(opts: BreakerOptions) {
   const net = await opts.api.network();
-  if (!net.contracts.operators) throw new Error("This network has no operator registry yet.");
-  const session = connect(opts.rpc, opts.key, net);
-  const { pub, address: me } = session;
+  const session = await connect(opts.rpc, opts.key, opts.gate);
+  const { pub, address: me, contracts } = session;
+  if (net.chainId !== session.chainId) throw new Error(`Sapper's API runs its operator network on chain ${net.chainId}, and RPC_URL serves chain ${session.chainId}.`);
+  if (!contracts.operators) throw new Error("This network has no operator registry yet.");
   const log = opts.log ?? console.log;
-  const registry = net.contracts.operators;
-  const gate = net.contracts.gate;
-  const pot = net.contracts.pot;
+  const registry = contracts.operators;
+  const { gate, pot, stakeToken } = contracts;
 
   const record = () => pub.readContract({ address: registry, abi: operatorsAbi, functionName: "operatorOf", args: [me] });
 
@@ -28,12 +29,12 @@ export async function breaker(opts: BreakerOptions) {
   }
 
   async function register(agentId: bigint, amount = BigInt(net.minStake)) {
-    await session.approve(net.stakeToken.address, registry, amount);
+    await session.approve(stakeToken.address, registry, amount);
     return session.send(registry, operatorsAbi, "register", [agentId, amount]);
   }
 
   async function addStake(amount: bigint) {
-    await session.approve(net.stakeToken.address, registry, amount);
+    await session.approve(stakeToken.address, registry, amount);
     return session.send(registry, operatorsAbi, "addStake", [amount]);
   }
 
@@ -66,7 +67,7 @@ export async function breaker(opts: BreakerOptions) {
 
     const posted = await pub.readContract({ address: gate, abi: gateAbi, functionName: "bondOf", args: [findingId, me] });
     if (posted.status === 0) {
-      await session.approve(net.stakeToken.address, gate, BigInt(net.bonds[about.severity]));
+      await session.approve(stakeToken.address, gate, contracts.bonds[about.severity]);
       await session.send(gate, gateAbi, "postBond", [findingId, SEVERITY[about.severity]]);
       log(`bonded ${findingId} at ${about.severity}`);
     }
@@ -91,9 +92,9 @@ export async function breaker(opts: BreakerOptions) {
   // The Checkers are drawn from the hash of the block that held the claim, so the draw waits for
   // a later block. Anyone may send it, and Sapper does too; whoever is first, the result is the same.
   async function draw(findingId: Hex) {
-    const pending = () => pub.readContract({ address: net.contracts.checkerNet, abi: checkerNetAbi, functionName: "pendingRound", args: [findingId] });
+    const pending = () => pub.readContract({ address: contracts.checkerNet, abi: checkerNetAbi, functionName: "pendingRound", args: [findingId] });
     for (let attempt = 0; attempt < 20 && (await pending()).seedBlock !== 0n; attempt++) {
-      await session.send(net.contracts.checkerNet, checkerNetAbi, "draw", [findingId]).catch(() => Bun.sleep(500));
+      await session.send(contracts.checkerNet, checkerNetAbi, "draw", [findingId]).catch(() => Bun.sleep(500));
     }
   }
 
@@ -126,5 +127,5 @@ export async function breaker(opts: BreakerOptions) {
   const requestUnregister = () => session.send(registry, operatorsAbi, "requestUnregister");
   const unregister = () => session.send(registry, operatorsAbi, "unregister");
 
-  return { address: me as Address, network: net, record, createAgent, register, addStake, preflight, claim, draw, track, close, withdraw, requestUnregister, unregister };
+  return { address: me as Address, network: net, contracts, record, createAgent, register, addStake, preflight, claim, draw, track, close, withdraw, requestUnregister, unregister };
 }

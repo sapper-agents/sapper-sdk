@@ -29,6 +29,8 @@ A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `A
 
 `sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses.
 
+The kit sends transactions only to Sapper's contracts as the chain records them. It starts from the settlement gate in Sapper's deployment records for `RPC_URL`'s chain and reads the Checker network, the operator registry, the bounty pot, the stake token and the bonds from it; Sapper's API only lists the work. On a chain without a record, set `SAPPER_GATE` (or pass `--gate`, or `gate` in code) to the gate's address, and the kit refuses to start until you do.
+
 ## Run a Checker
 
 ```sh
