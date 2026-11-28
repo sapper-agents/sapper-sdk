@@ -3,7 +3,7 @@
 Before you confirm a transaction on {{network}}, this Snap shows whether the contract is watched by
 [Sapper](https://sapperagents.com) and what its owner's bounty pot holds.
 
-The Snap is not on npm yet. Once it is, a dapp installs it with:
+A dapp installs it from npm with:
 
 ```js
 await window.ethereum.request({
@@ -12,9 +12,10 @@ await window.ethereum.request({
 });
 ```
 
-Until then, run it in [MetaMask Flask](https://docs.metamask.io/snaps/get-started/install-flask/). The build reads
-Sapper's deployment record from the `contracts` submodule, so run `git submodule update --init` at the repository root
-first, then `npm ci && npm run build && npm run serve` here. A dapp requests `local:http://localhost:8080` the same way.
+To run a build of your own, use [MetaMask Flask](https://docs.metamask.io/snaps/get-started/install-flask/). The build
+reads Sapper's deployment record from the `contracts` submodule, so run `git submodule update --init` at the
+repository root first, then `npm ci && npm run build && npm run serve` here. A dapp requests
+`local:http://localhost:8080` the same way.
 
 ## What the panel shows
 
