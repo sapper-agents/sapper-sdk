@@ -367,6 +367,21 @@ def test_smart_account_and_unstable_signatures_are_caught_before_sending(owner):
     assert e.value.code == "unstable_signature"
     assert not posts(api)
 
+    # ERC-1271 and ERC-6492 signatures come in every length; a 65-byte one may not recover at all.
+    for signature in ("0x" + "11" * 97, "0x" + "11" * 200, "0x" + "11" * 64 + "1b", "0x1234"):
+
+        class Contract:
+            address = owner.address
+            sign_message = staticmethod(owner.sign_message)
+
+            def sign_typed_data(self, *a, signature=signature):
+                return signature
+
+        api, client = connect(owner)
+        with pytest.raises(SapperError) as e:
+            client.scan(VAULT, Contract())
+        assert e.value.code == "unsupported_wallet" and not posts(api)
+
 
 def test_results_carry_found_and_severity_only_and_the_report_opens_for_the_buyer(owner, vectors):
     api, client = connect(owner)

@@ -12,7 +12,8 @@ from typing import Any, Callable, Iterator, Literal, Protocol, Union
 import httpx
 from eth_account import Account
 from eth_account.messages import encode_defunct, encode_typed_data
-from eth_utils import keccak, to_checksum_address
+from eth_keys.exceptions import BadSignature
+from eth_utils import ValidationError, keccak, to_checksum_address
 from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, SealedBox
 
@@ -436,7 +437,7 @@ class SapperClient:
         full = {"types": {"EIP712Domain": _domain_types(domain), **types}, "primaryType": primary, "domain": domain, "message": message}
         try:
             recovered = Account.recover_message(encode_typed_data(full_message=full), signature=signature)
-        except Exception:
+        except (ValueError, TypeError, BadSignature, ValidationError):
             recovered = None
         if not recovered or recovered.lower() != signer.address.lower():
             raise SapperError("unsupported_wallet", f"This wallet signs as a smart account. Paying {lane.label} needs a key-held account (EOA). Nothing was sent.")
