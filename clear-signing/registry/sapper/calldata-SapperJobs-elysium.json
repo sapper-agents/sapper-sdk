@@ -1,0 +1,110 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperJobs",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0x9A40d2CCd0B03Ed953513EC3C0229EA800A99523" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Jobs",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:47:08Z" },
+    "constants": { "asset": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65" }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "createJob(address provider_,address evaluator_,uint256 expiredAt,string description,address hook)": {
+        "$id": "createJob",
+        "intent": "Create scan job",
+        "interpolatedIntent": "Create a job until {expiredAt}",
+        "fields": [
+          {
+            "path": "provider_",
+            "label": "Provider",
+            "format": "addressName",
+            "params": { "types": ["eoa"] },
+            "visible": { "ifNotIn": ["0x0000000000000000000000000000000000000000"] }
+          },
+          { "path": "evaluator_", "label": "Evaluator", "format": "addressName", "params": { "types": ["eoa"] } },
+          { "path": "expiredAt", "label": "Expires", "format": "date", "params": { "encoding": "timestamp" } },
+          { "path": "description", "label": "Description", "format": "raw" },
+          {
+            "path": "hook",
+            "label": "Hook",
+            "format": "raw",
+            "visible": { "mustMatch": ["0x0000000000000000000000000000000000000000"] }
+          }
+        ]
+      },
+      "setProvider(uint256 jobId,address provider_)": {
+        "$id": "setProvider",
+        "intent": "Set job provider",
+        "interpolatedIntent": "Set provider of job {jobId}",
+        "fields": [
+          { "path": "jobId", "label": "Job ID", "format": "raw" },
+          { "path": "provider_", "label": "Provider", "format": "addressName", "params": { "types": ["eoa"] } }
+        ]
+      },
+      "setProvider(uint256 jobId,address provider_,bytes)": {
+        "$id": "setProviderWithParams",
+        "intent": "Set job provider",
+        "interpolatedIntent": "Set provider of job {jobId}",
+        "fields": [
+          { "path": "jobId", "label": "Job ID", "format": "raw" },
+          { "path": "provider_", "label": "Provider", "format": "addressName", "params": { "types": ["eoa"] } }
+        ]
+      },
+      "setBudget(uint256 jobId,uint256 amount,bytes)": {
+        "$id": "setBudget",
+        "intent": "Set job budget",
+        "interpolatedIntent": "Set budget to {amount}",
+        "fields": [
+          { "path": "jobId", "label": "Job ID", "format": "raw" },
+          { "path": "amount", "label": "Budget", "$ref": "$.display.definitions.asset" }
+        ]
+      },
+      "fund(uint256 jobId,uint256 expectedBudget,bytes)": {
+        "$id": "fund",
+        "intent": "Fund scan job",
+        "interpolatedIntent": "Pay {expectedBudget} into job",
+        "fields": [
+          { "path": "jobId", "label": "Job ID", "format": "raw" },
+          { "path": "expectedBudget", "label": "Budget", "$ref": "$.display.definitions.asset" }
+        ]
+      },
+      "fundWithPermit(uint256 jobId,uint256 expectedBudget,uint256 deadline,uint8 v,bytes32 r,bytes32 s)": {
+        "$id": "fundWithPermit",
+        "intent": "Fund scan job",
+        "interpolatedIntent": "Pay {expectedBudget} into job",
+        "fields": [
+          { "path": "jobId", "label": "Job ID", "format": "raw" },
+          { "path": "expectedBudget", "label": "Budget", "$ref": "$.display.definitions.asset" },
+          { "path": "deadline", "label": "Permit expires", "format": "date", "params": { "encoding": "timestamp" } },
+          { "path": "v", "label": "Signature v", "format": "raw", "visible": "never" },
+          { "path": "r", "label": "Signature r", "format": "raw", "visible": "never" },
+          { "path": "s", "label": "Signature s", "format": "raw", "visible": "never" }
+        ]
+      },
+      "reject(uint256 jobId,bytes32 reason,bytes)": {
+        "$id": "reject",
+        "intent": "Reject job",
+        "interpolatedIntent": "Reject job {jobId}",
+        "fields": [
+          { "path": "jobId", "label": "Job ID", "format": "raw" },
+          {
+            "path": "reason",
+            "label": "Reason",
+            "format": "raw",
+            "visible": { "ifNotIn": ["0x0000000000000000000000000000000000000000000000000000000000000000"] }
+          }
+        ]
+      },
+      "claimRefund(uint256 jobId)": {
+        "$id": "claimRefund",
+        "intent": "Refund expired job",
+        "interpolatedIntent": "Refund expired job {jobId}",
+        "fields": [{ "path": "jobId", "label": "Job ID", "format": "raw" }]
+      }
+    }
+  }
+}

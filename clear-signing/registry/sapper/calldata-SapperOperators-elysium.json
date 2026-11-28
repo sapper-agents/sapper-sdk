@@ -1,0 +1,84 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperOperators",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0xfe61746B08e95C268Ae60a30F7c8b25Ad3028b81" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Operators",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:43:45Z" },
+    "constants": { "asset": "0xCf8d755428aD4000e3A173e0aa087c0df06e94B9" }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "setOpen(address target,uint64 chainId,bool open)": {
+        "$id": "setOpen",
+        "intent": "Change operator access",
+        "interpolatedIntent": "Open or close {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "open", "label": "Open to operators", "format": "raw" }
+        ]
+      },
+      "register(uint256 agentId,uint256 amount)": {
+        "$id": "register",
+        "intent": "Register as operator",
+        "interpolatedIntent": "Register agent {agentId}",
+        "fields": [
+          { "path": "agentId", "label": "Agent ID", "format": "raw" },
+          { "path": "amount", "label": "Stake", "$ref": "$.display.definitions.asset" }
+        ]
+      },
+      "addStake(uint256 amount)": {
+        "$id": "addStake",
+        "intent": "Add operator stake",
+        "interpolatedIntent": "Add {amount} to operator stake",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "claim(address target,uint64 chainId,uint64 forkBlock,bytes32 bundleHash)": {
+        "$id": "claim",
+        "intent": "Claim finding",
+        "interpolatedIntent": "Claim a finding on {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "forkBlock", "label": "Fork block", "format": "raw" },
+          { "path": "bundleHash", "label": "Bundle hash", "format": "raw", "visible": "optional" }
+        ]
+      },
+      "close(bytes32 findingId)": {
+        "$id": "close",
+        "intent": "Close operator claim",
+        "interpolatedIntent": "Close a finished claim",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "requestUnregister()": {
+        "$id": "requestUnregister",
+        "intent": "Start operator exit",
+        "interpolatedIntent": "Start operator exit cooldown",
+        "fields": []
+      },
+      "cancelUnregister()": {
+        "$id": "cancelUnregister",
+        "intent": "Cancel operator exit",
+        "interpolatedIntent": "Cancel operator exit cooldown",
+        "fields": []
+      },
+      "unregister()": {
+        "$id": "unregister",
+        "intent": "Withdraw operator stake",
+        "interpolatedIntent": "Leave and withdraw your stake",
+        "fields": []
+      },
+      "collectSlashed()": {
+        "$id": "collectSlashed",
+        "intent": "Collect slashed stake",
+        "interpolatedIntent": "Send slashed stake to treasury",
+        "fields": []
+      }
+    }
+  }
+}

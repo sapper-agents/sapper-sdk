@@ -1,0 +1,52 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperFixBond-elysium.json",
+  "dataProvider": { "tokens": { "0xcf8d755428ad4000e3a173e0aa087c0df06e94b9": { "symbol": "SAPR", "decimals": 18, "name": "SapperAgents" } } },
+  "tests": [
+    {
+      "description": "Bond 100,000 SAPR to fix Criticals within 24 hours",
+      "rawTx": "0x02f86c8301863d8080843b9aca008307a12094cfa143f55c71f5b2740c31a4dc03a61b5fe92bb880b844add4033f00000000000000000000000000000000000000000000152d02c7e14af68000000000000000000000000000000000000000000000000000000000000000015180c0",
+      "expected": {
+        "intent": "Post fix bond",
+        "interpolatedIntent": "Bond 100000 SAPR on a fix promise",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "100000 SAPR" }, { "label": "Fix Criticals within", "value": "24 hours" }]
+      }
+    },
+    {
+      "description": "Bond 250,000 SAPR to fix Criticals within 7 days",
+      "rawTx": "0x02f86c8301863d0180843b9aca008307a12094cfa143f55c71f5b2740c31a4dc03a61b5fe92bb880b844add4033f0000000000000000000000000000000000000000000034f086f3b33b684000000000000000000000000000000000000000000000000000000000000000093a80c0",
+      "expected": {
+        "intent": "Post fix bond",
+        "interpolatedIntent": "Bond 250000 SAPR on a fix promise",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "250000 SAPR" }, { "label": "Fix Criticals within", "value": "7 days" }]
+      }
+    },
+    {
+      "description": "Add 50,000 SAPR to a fix bond",
+      "rawTx": "0x02f84b8301863d0280843b9aca008307a12094cfa143f55c71f5b2740c31a4dc03a61b5fe92bb880a41003e2d2000000000000000000000000000000000000000000000a968163f0a57b400000c0",
+      "expected": {
+        "intent": "Add to fix bond",
+        "interpolatedIntent": "Add 50000 SAPR to fix bond",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "50000 SAPR" }]
+      }
+    },
+    {
+      "description": "Start the exit notice",
+      "rawTx": "0x02eb8301863d0380843b9aca008307a12094cfa143f55c71f5b2740c31a4dc03a61b5fe92bb880847f8e3b4ec0",
+      "expected": { "intent": "Start fix bond exit", "interpolatedIntent": "Start irreversible 14-day exit", "owner": "Sapper", "fields": [] }
+    },
+    {
+      "description": "Withdraw a bond the verifier did not settle",
+      "rawTx": "0x02eb8301863d0480843b9aca008307a12094cfa143f55c71f5b2740c31a4dc03a61b5fe92bb880843ccfd60bc0",
+      "expected": { "intent": "Withdraw fix bond", "interpolatedIntent": "Withdraw fix bond after exit", "owner": "Sapper", "fields": [] }
+    },
+    {
+      "description": "Send the contract's holder rewards to its owner",
+      "rawTx": "0x02eb8301863d0580843b9aca008307a12094cfa143f55c71f5b2740c31a4dc03a61b5fe92bb880840ec32977c0",
+      "expected": { "intent": "Claim holder rewards", "interpolatedIntent": "Send holder rewards to owner", "owner": "Sapper", "fields": [] }
+    }
+  ]
+}

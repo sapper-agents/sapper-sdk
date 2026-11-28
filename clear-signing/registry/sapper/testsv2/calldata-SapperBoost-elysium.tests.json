@@ -1,0 +1,132 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperBoost-elysium.json",
+  "dataProvider": { "tokens": { "0xcf8d755428ad4000e3a173e0aa087c0df06e94b9": { "symbol": "SAPR", "decimals": 18, "name": "SapperAgents" } } },
+  "tests": [
+    {
+      "description": "Boost a Robinhood Chain contract by 50,000 SAPR",
+      "rawTx": "0x02f88c8301863d8080843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980b86400cef7bb00000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237000000000000000000000000000000000000000000000a968163f0a57b400000c0",
+      "expected": {
+        "intent": "Boost bounty",
+        "interpolatedIntent": "Boost 0x10C21C8cD96f98F32b59024070939138D07c6C7c by 50000 SAPR",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Amount", "value": "50000 SAPR" }
+        ]
+      }
+    },
+    {
+      "description": "Boost a Base contract by 0.5 SAPR",
+      "rawTx": "0x02f88c8301863d0180843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980b86400cef7bb000000000000000000000000153b84f377c6c7a7d93bd9a717e48097ca6cfd11000000000000000000000000000000000000000000000000000000000000210500000000000000000000000000000000000000000000000006f05b59d3b20000c0",
+      "expected": {
+        "intent": "Boost bounty",
+        "interpolatedIntent": "Boost 0x153b84F377C6C7a7D93Bd9a717E48097Ca6Cfd11 by 0.5 SAPR",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x153b84F377C6C7a7D93Bd9a717E48097Ca6Cfd11" },
+          { "label": "Network", "value": "Base" },
+          { "label": "Amount", "value": "0.5 SAPR" }
+        ]
+      }
+    },
+    {
+      "description": "Start the notice to unboost a contract",
+      "rawTx": "0x02f86c8301863d0280843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980b84428c48c0500000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237c0",
+      "expected": {
+        "intent": "Request unboost",
+        "interpolatedIntent": "Start unboosting 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" }
+        ]
+      }
+    },
+    {
+      "description": "Cancel the notice to unboost a contract",
+      "rawTx": "0x02f86c8301863d0380843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980b844dd9a5b9000000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237c0",
+      "expected": {
+        "intent": "Cancel unboost",
+        "interpolatedIntent": "Cancel unboosting 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" }
+        ]
+      }
+    },
+    {
+      "description": "Withdraw a boost after its notice",
+      "rawTx": "0x02f86c8301863d0480843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980b844d6dad06000000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237c0",
+      "expected": {
+        "intent": "Withdraw boost",
+        "interpolatedIntent": "Withdraw boost on 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" }
+        ]
+      }
+    },
+    {
+      "description": "Collect holder rewards for a boost",
+      "rawTx": "0x02f86c8301863d0580843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980b844494843c600000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237c0",
+      "expected": {
+        "intent": "Collect holder rewards",
+        "interpolatedIntent": "Collect rewards for 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" }
+        ]
+      }
+    },
+    {
+      "description": "Hold the boost at stake for a new claim",
+      "rawTx": "0x02f84b8301863d0680843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980a45b34eba0cf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Hold boost for finding",
+        "interpolatedIntent": "Hold boost for a new claim",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Pay a settled finding from the boost",
+      "rawTx": "0x02f84b8301863d0780843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980a48609cad1cf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Pay boost to finding",
+        "interpolatedIntent": "Pay a settled finding's boost",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Free the boost held for a rejected finding",
+      "rawTx": "0x02f84b8301863d0880843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980a467d42a8bcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Release held boost",
+        "interpolatedIntent": "Free boost held for a finding",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Send a payee its boost payout",
+      "rawTx": "0x02f84b8301863d0980843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980a406ec16f80000000000000000000000006813eb9362372eef6200f3b1dbc3f819671cba69c0",
+      "expected": {
+        "intent": "Collect boost payout",
+        "interpolatedIntent": "Send 0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69 its boost payout",
+        "owner": "Sapper",
+        "fields": [{ "label": "Payee", "value": "0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69" }]
+      }
+    },
+    {
+      "description": "Give boosters their holder rewards",
+      "rawTx": "0x02eb8301863d0a80843b9aca008307a12094c8bfff911dc7a02828ebe22493dba2e938e90f8980840ec32977c0",
+      "expected": { "intent": "Claim holder rewards", "interpolatedIntent": "Give boosters holder rewards", "owner": "Sapper", "fields": [] }
+    }
+  ]
+}

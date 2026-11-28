@@ -1,0 +1,110 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperOperators-elysium.json",
+  "dataProvider": { "tokens": { "0xcf8d755428ad4000e3a173e0aa087c0df06e94b9": { "symbol": "SAPR", "decimals": 18, "name": "SapperAgents" } } },
+  "tests": [
+    {
+      "description": "Open a contract to outside operators",
+      "rawTx": "0x02f88c8301863d8080843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b8180b8648136050500000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c00000000000000000000000000000000000000000000000000000000000012370000000000000000000000000000000000000000000000000000000000000001c0",
+      "expected": {
+        "intent": "Change operator access",
+        "interpolatedIntent": "Open or close 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Open to operators", "value": "true" }
+        ]
+      }
+    },
+    {
+      "description": "Close a contract to outside operators",
+      "rawTx": "0x02f88c8301863d0180843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b8180b8648136050500000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c00000000000000000000000000000000000000000000000000000000000012370000000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Change operator access",
+        "interpolatedIntent": "Open or close 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Open to operators", "value": "false" }
+        ]
+      }
+    },
+    {
+      "description": "Register agent 7 as an operator with 1,000,000 SAPR",
+      "rawTx": "0x02f86c8301863d0280843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b8180b844d66d6c10000000000000000000000000000000000000000000000000000000000000000700000000000000000000000000000000000000000000d3c21bcecceda1000000c0",
+      "expected": {
+        "intent": "Register as operator",
+        "interpolatedIntent": "Register agent 7",
+        "owner": "Sapper",
+        "fields": [{ "label": "Agent ID", "value": "7" }, { "label": "Stake", "value": "1000000 SAPR" }]
+      }
+    },
+    {
+      "description": "Add 250,000 SAPR to operator stake",
+      "rawTx": "0x02f84b8301863d0380843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b8180a4eb4f16b50000000000000000000000000000000000000000000034f086f3b33b68400000c0",
+      "expected": {
+        "intent": "Add operator stake",
+        "interpolatedIntent": "Add 250000 SAPR to operator stake",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "250000 SAPR" }]
+      }
+    },
+    {
+      "description": "Claim a finding on a Robinhood Chain contract",
+      "rawTx": "0x02f8ac8301863d0480843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b8180b884ae636a8b00000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c000000000000000000000000000000000000000000000000000000000000123700000000000000000000000000000000000000000000000000000000070ba79d984f160f6974e7997f8af3c66b7aa985effcd4fb3bc12b18134089a6038e7b70c0",
+      "expected": {
+        "intent": "Claim finding",
+        "interpolatedIntent": "Claim a finding on 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Fork block", "value": "118204317" },
+          { "label": "Bundle hash", "value": "0x984f160f6974e7997f8af3c66b7aa985effcd4fb3bc12b18134089a6038e7b70" }
+        ]
+      }
+    },
+    {
+      "description": "Close a claim the gate has settled",
+      "rawTx": "0x02f84b8301863d0580843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b8180a439c79e0ccf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Close operator claim",
+        "interpolatedIntent": "Close a finished claim",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Start the operator exit cooldown",
+      "rawTx": "0x02eb8301863d0680843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b818084a173f7bec0",
+      "expected": { "intent": "Start operator exit", "interpolatedIntent": "Start operator exit cooldown", "owner": "Sapper", "fields": [] }
+    },
+    {
+      "description": "Cancel the operator exit cooldown",
+      "rawTx": "0x02eb8301863d0780843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b81808441901498c0",
+      "expected": { "intent": "Cancel operator exit", "interpolatedIntent": "Cancel operator exit cooldown", "owner": "Sapper", "fields": [] }
+    },
+    {
+      "description": "Leave and withdraw operator stake",
+      "rawTx": "0x02eb8301863d0880843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b818084e79a198fc0",
+      "expected": {
+        "intent": "Withdraw operator stake",
+        "interpolatedIntent": "Leave and withdraw your stake",
+        "owner": "Sapper",
+        "fields": []
+      }
+    },
+    {
+      "description": "Send slashed operator stake to the treasury",
+      "rawTx": "0x02eb8301863d0980843b9aca008307a12094fe61746b08e95c268ae60a30f7c8b25ad3028b818084e9339bccc0",
+      "expected": {
+        "intent": "Collect slashed stake",
+        "interpolatedIntent": "Send slashed stake to treasury",
+        "owner": "Sapper",
+        "fields": []
+      }
+    }
+  ]
+}
