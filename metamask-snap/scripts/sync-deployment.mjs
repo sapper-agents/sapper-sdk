@@ -10,11 +10,25 @@
 //   node scripts/sync-deployment.mjs --release  --check, and the source must be contracts/deployments
 //   node scripts/sync-deployment.mjs --source   print the home chain and its deployment files as JSON
 //   node scripts/sync-deployment.mjs --print    print the generated files as JSON and write nothing
+//   node scripts/sync-deployment.mjs --help     print this usage and write nothing
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const USAGE = `Writes the files the Snap compiles in for its home chain from Sapper's deployment record:
+src/deployment.ts, and the chain's name in snap.manifest.json, package.json and README.md.
+
+  node scripts/sync-deployment.mjs            write the generated files
+  node scripts/sync-deployment.mjs --check    exit 1 if one of them is stale, and write nothing
+  node scripts/sync-deployment.mjs --release  --check, and the record must be contracts/deployments
+  node scripts/sync-deployment.mjs --source   print the home chain and its deployment files as JSON
+  node scripts/sync-deployment.mjs --print    print the generated files as JSON and write nothing
+  node scripts/sync-deployment.mjs --help     print this and write nothing
+
+HOME_CHAIN_ID picks the home chain (4663 or 99901); SNAP_DEPLOYMENTS_DIR reads another folder of
+deployment files, for a build against a local chain.`;
+const FLAGS = ['--check', '--release', '--source', '--print', '--help'];
 const COMMITTED = resolve(PACKAGE, '..', 'contracts', 'deployments');
 
 // What a deployment file does not say about its chain. `maxSpan` is the widest eth_getLogs block range
@@ -163,6 +177,12 @@ function outputs(h) {
 }
 
 function main(args) {
+  const unknown = args.find((a) => !FLAGS.includes(a));
+  if (unknown) throw new Error(`unknown option ${unknown}. Run node scripts/sync-deployment.mjs --help.`);
+  if (args.includes('--help')) {
+    console.log(USAGE);
+    return;
+  }
   const home = resolveHome();
   if (args.includes('--source')) {
     console.log(JSON.stringify({ chainId: home.id, network: home.network, local: home.local, files: home.files }));
@@ -186,7 +206,8 @@ function main(args) {
     if (!check) writeFileSync(file, content);
   }
   if (check && stale.length) throw new Error(`stale for ${home.network}: ${stale.join(', ')}. Run npm run build.`);
-  if (!check) console.log(`${home.network} (${home.id}), from ${home.label}`);
+  const from = `${home.network} (${home.id}), from ${home.label}`;
+  console.log(!check && stale.length ? `updated ${stale.join(', ')} for ${from}` : `up to date for ${from}`);
 }
 
 try {
