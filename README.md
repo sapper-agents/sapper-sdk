@@ -74,8 +74,9 @@ forge build --root fixtures
 ```
 
 `prepublishOnly` builds and tests the agent packages; `prepack` builds the Hardhat plugin; the Snap's
-`prepublishOnly` refuses a build that does not come from `contracts/deployments`. Stable MetaMask installs only Snaps
-on its allowlist, so the Snap also needs a submission to the MetaMask Snaps Directory after it is on npm.
+`prepublishOnly` refuses a build that does not come from `contracts/deployments`. The Snap asks only for permissions
+MetaMask exempts from its allowlist, so the extension installs it from npm. A listing in the MetaMask Snaps Directory,
+where people find Snaps, is a separate submission once it is on npm.
 
 **PyPI.** With a PyPI token in `UV_PUBLISH_TOKEN`:
 
