@@ -27,6 +27,7 @@ BASE_PAYEE = "0x000000000000000000000000000000000000ba5e"
 ASSET = "0x00000000000000000000000000000000000Ca5A0"
 USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 SAPR = "0x00000000000000000000000000000000000005a9"
+SAPR_AMOUNT = "5000000000000000000000000"
 
 
 def _b64url(data: bytes) -> str:
@@ -82,14 +83,14 @@ class FakeApi:
 
     def v2(self) -> dict[str, Any]:
         self.quotes += 1
-        quote = {"id": f"q-{self.quotes}", "charged": "20000000", "decimals": 18, "discountBps": 2000}
+        quote = {"id": f"q-{self.quotes}", "charged": "20000000", "amount": SAPR_AMOUNT, "decimals": 18, "discountBps": 2000}
         return {
             "x402Version": 2,
             "resource": {"url": "https://api.test/scan", "description": "One-off Sapper scan", "mimeType": "application/json"},
             "accepts": [
                 {"scheme": "exact", "network": "eip155:8453", "amount": str(self.price), "asset": to_checksum_address(USDC_BASE), "payTo": to_checksum_address(BASE_PAYEE), "maxTimeoutSeconds": 600, "extra": {"name": "USD Coin", "version": "2"}},
                 {"scheme": "exact", "network": "eip155:99901", "amount": str(self.price), "asset": to_checksum_address(ASSET), "payTo": to_checksum_address(TREASURY), "maxTimeoutSeconds": 300, "extra": {"assetTransferMethod": "permit2", "name": "USDC", "version": "1"}},
-                {"scheme": "exact", "network": "eip155:99901", "amount": "5000000000000000000000000", "asset": to_checksum_address(SAPR), "payTo": to_checksum_address(TREASURY), "maxTimeoutSeconds": 300, "extra": {"assetTransferMethod": "permit2", "quote": quote}},
+                {"scheme": "exact", "network": "eip155:99901", "amount": SAPR_AMOUNT, "asset": to_checksum_address(SAPR), "payTo": to_checksum_address(TREASURY), "maxTimeoutSeconds": 300, "extra": {"assetTransferMethod": "permit2", "quote": quote}},
                 {"scheme": "exact", "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "amount": str(self.price), "asset": "EPjFWdd5AufqSSqeM2qJxwqv9ZTLVpbjq9uNnTXu9WBQ", "payTo": "F9s4v4sCurY7QbMNkqC26TmSQ1D6cCVbwsmkJoB68kgM", "maxTimeoutSeconds": 600, "extra": {"feePayer": "F9s4v4sCurY7QbMNkqC26TmSQ1D6cCVbwsmkJoB68kgM"}},
             ],
         }

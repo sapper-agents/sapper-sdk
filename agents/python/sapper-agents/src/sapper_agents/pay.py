@@ -88,13 +88,21 @@ def read_offer(header: str | None, body: dict[str, Any] | None) -> dict[str, Any
 
 
 def pick_lane(offer: dict[str, Any], wanted: str | None = None) -> dict[str, Any]:
-    """The first lane of the offer a key can pay, in the offer's order, or the one asked for."""
+    """The lane asked for, or else the first of the offer a key can pay, in the offer's order. $SAPR is paid only when
+    asked for by name, because its dollar value comes from Sapper's own quote."""
     signable = [lane for lane in offer.get("accepts") or [] if kind_of(lane)]
-    lane = next((l for l in signable if kind_of(l) == wanted), None) if wanted else (signable[0] if signable else None)
+    if wanted:
+        lane = next((l for l in signable if kind_of(l) == wanted), None)
+    else:
+        lane = next((l for l in signable if kind_of(l) != "sapr"), None)
     if lane:
         return lane
     have = ", ".join(kind_of(l) or "" for l in signable) or "none"
-    raise ValueError(f"Sapper does not offer the {wanted} lane right now. Lanes a payment key can pay: {have}." if wanted else "Sapper offered no lane a payment key can pay.")
+    if wanted:
+        raise ValueError(f"Sapper does not offer the {wanted} lane right now. Lanes a payment key can pay: {have}.")
+    if signable:
+        raise ValueError('Sapper offers only $SAPR right now, which is paid only when asked for: pass lane="sapr".')
+    raise ValueError("Sapper offered no lane a payment key can pay.")
 
 
 def cost_of(lane: dict[str, Any]) -> int:

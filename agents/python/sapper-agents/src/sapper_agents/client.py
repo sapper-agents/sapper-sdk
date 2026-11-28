@@ -228,7 +228,7 @@ class ScanQuote:
     #: One-off scans cover contracts on this chain.
     chain_id: int
     chain: str
-    #: The first lane's price in micro-dollars, and its label, for example "25 USDC on Elysium".
+    #: The price in micro-dollars on the lane a scan pays by default, and its label, for example "25 USDC on Elysium".
     price: int
     price_label: str
     lanes: list[PaymentLane]
@@ -355,7 +355,8 @@ class SapperClient:
         if not lanes:
             solana = " (a Solana wallet pays with a stock x402 client)" if offer.get("accepts") else ""
             raise SapperError("no_lane", f"Sapper offers no lane a local EVM wallet can pay right now{solana}. Nothing was signed.")
-        return ScanQuote(chain_id=home["chain_id"], chain=home["chain"], price=lanes[0].cost, price_label=lanes[0].label, lanes=lanes, offer=offer)
+        default = next((l for l in lanes if l.kind != "sapr"), lanes[0])
+        return ScanQuote(chain_id=home["chain_id"], chain=home["chain"], price=default.cost, price_label=default.label, lanes=lanes, offer=offer)
 
     def _pick(self, quote: ScanQuote, wanted: str | None) -> PaymentLane:
         try:
@@ -363,6 +364,9 @@ class SapperClient:
         except ValueError as err:
             raise SapperError("no_lane", f"{err} Nothing was signed.") from err
         picked = next(l for l in quote.lanes if l.lane is lane)
+        # The cap is checked against the quote's dollar value, so the quote has to be for the amount the wallet signs.
+        if picked.kind == "sapr" and str(lane["extra"]["quote"].get("amount")) != str(lane["amount"]):
+            raise SapperError("quote_mismatch", "Sapper's $SAPR quote is for a different amount from the one its offer asks this wallet to sign, so its price cannot be held to this client's limit. Nothing was signed.")
         if picked.cost > self.max_price:
             raise SapperError("price_too_high", f"A scan costs {dollars(picked.cost)} ({picked.label}), above this client's limit of {dollars(self.max_price)}. Nothing was signed.")
         return picked

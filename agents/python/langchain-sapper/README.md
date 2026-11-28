@@ -38,7 +38,7 @@ from langchain_sapper import SapperToolkit, signer_from_account
 toolkit = SapperToolkit(signer=signer_from_account(Account.from_key(KEY)))
 ```
 
-The key stays in your process; only signatures leave it. The scan pays on the first lane in Sapper's offer the wallet can sign (pass `SapperClient(lane=...)` to choose), and a Permit2 lane on Elysium needs one token approval the first time: the tool returns that transaction and charges nothing, or sends it with `SapperToolkit(signer=..., approve=True)`. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, the scan refuses a contract Sapper already watches and any lane that costs more than $25.
+The key stays in your process; only signatures leave it. The scan pays on the first lane in Sapper's offer the wallet can sign (pass `SapperClient(lane=...)` to choose; $SAPR is paid only with `lane="sapr"`), and a Permit2 lane on Elysium needs one token approval the first time: the tool returns that transaction and charges nothing, or sends it with `SapperToolkit(signer=..., approve=True)`. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, the scan refuses a contract Sapper already watches and any lane that costs more than $25. On $SAPR that limit is checked against Sapper's quote for the token.
 
 ## Reports
 

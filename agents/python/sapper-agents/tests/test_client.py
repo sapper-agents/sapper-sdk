@@ -185,6 +185,51 @@ def test_the_first_lane_is_the_default_and_another_is_chosen_by_name(owner):
     assert e.value.code == "no_lane"
 
 
+class SaprFirst(FakeApi):
+    """Offers the $SAPR lane first, and with `only_sapr` nothing else."""
+
+    only_sapr = False
+
+    def v2(self):
+        offer = super().v2()
+        sapr = [l for l in offer["accepts"] if (l.get("extra") or {}).get("quote")]
+        rest = [] if self.only_sapr else [l for l in offer["accepts"] if l not in sapr]
+        return {**offer, "accepts": sapr + rest}
+
+
+def test_sapr_is_paid_only_when_named(owner):
+    api = SaprFirst(chain_id=99901, controllers={VAULT: owner.address}, approved=[owner.address])
+    client = SapperClient(api_url="https://api.test", http=api.client())
+    q = client.quote()
+    assert q.lanes[0].kind == "sapr" and q.price_label == "25 USDC on Base"
+    assert client.scan(VAULT, owner).paid == "25 USDC on Base"
+    assert client.scan(VAULT, owner, lane="sapr").paid == "5,000,000 $SAPR on Elysium (20 USDC of value)"
+
+    api.only_sapr = True
+    counting = Counting(owner)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, counting)
+    assert e.value.code == "no_lane" and 'pass lane="sapr"' in str(e.value) and counting.calls == 0
+
+
+def test_a_sapr_quote_for_another_amount_is_refused_before_signing(owner):
+    class Drifting(FakeApi):
+        def v2(self):
+            offer = super().v2()
+            for lane in offer["accepts"]:
+                if (lane.get("extra") or {}).get("quote"):
+                    lane["amount"] = str(10**30)
+            return offer
+
+    api = Drifting(chain_id=99901, controllers={VAULT: owner.address}, approved=[owner.address])
+    client = SapperClient(api_url="https://api.test", http=api.client(), lane="sapr")
+    counting = Counting(owner)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, counting)
+    assert e.value.code == "quote_mismatch" and "Nothing was signed" in str(e.value)
+    assert counting.calls == 0 and not posts(api)
+
+
 def test_a_sapr_payment_whose_quote_expired_is_signed_again_once(owner):
     api, client = elysium(owner, {"lane": "sapr"}, approved=[owner.address], expire_first_quote=True)
     assert client.scan(VAULT, owner).paid == "5,000,000 $SAPR on Elysium (20 USDC of value)"
