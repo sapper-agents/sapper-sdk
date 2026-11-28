@@ -14,6 +14,7 @@ carries the same contracts as that monorepo commit.
 |---|---|
 | `agents/`, `mcp/`, `hardhat/`, `operator/`, `metamask-snap/`, `clear-signing/` | the same folders under `integrations/` (not `github-action/` or `claude-plugin/`, which have their own repositories) |
 | `hardhat/src/action/{config,disclosure,github,pay,render,sapper}.ts` | `integrations/github-action/src/`, the files of the same names, as published in [sapper-action](https://github.com/sapper-agents/sapper-action) |
+| `operator/src/replay/` | not the monorepo's copy: [sapper-replay](https://github.com/sapper-agents/sapper-replay)'s `src/`, the files it vendors, at the commit `operator/test/runner.test.ts` names; `index.ts` is the kit's own |
 | `contracts/` (submodule) | `contracts/` |
 | `fixtures/src/Token.sol` | `services/fixtures/src/Token.sol` |
 | `fixtures/src/Bugs.sol` | `services/fixtures/src/Bugs.sol`, only `Proxy`, `VaultV1` and `VaultV2` |
@@ -33,9 +34,13 @@ The code is the same. These are the only changes, and a sync has to keep them.
   `services/fixtures/out`).
 - **Hardhat imports.** `../../github-action/src/` is `./action/` in `hardhat/src`, `../action/` in `hardhat/src/tasks`
   and `../src/action/` in `hardhat/test`.
+- **The operator kit's engine.** `operator/src/replay/` is sapper-replay's `src/`, comments included. The monorepo's
+  copy keeps comments written for the services, and its `hypercore.ts` keeps the disclosure label helpers and the
+  traced reads with `from` and `value` that the services use; the kit uses neither.
 - **The operator kit's tests.** The monorepo's `runner.test.ts` also compares this engine and rubric with the services'
-  own copies, line for line and result for result. That comparison needs the private code, so it stays there. Here the
-  rubric, root causes and dispute ballots are tested against fixed values instead.
+  own copies, line for line and result for result, and holds the fork gas limits and anvil release to the services'.
+  That comparison needs the private code, so it stays there. Here each engine file is held to sapper-replay's git blob
+  id, and the fork settings, rubric, root causes and dispute ballots to fixed values.
 - **Comments that named private paths** say the same thing without them: both copies of `pay.ts` (byte for byte the
   sapper-action file, which CI checks), `agents/test-vectors.json`, `agents/typescript/client/test/fake-api.ts`,
   `agents/python/sapper-agents/tests/fake_api.py` and the error message in `agents/typescript/examples/demo.mjs`.
@@ -59,8 +64,10 @@ git diff
 ```
 
 The diff shows the monorepo's changes together with the differences above, undone. Keep the first with `git add -p`
-and restore the second (`git checkout -p`). Copy `pay.ts` from sapper-action rather than from the monorepo, so the
-public paths in its comments stay. Then move the submodule to the sapper-contracts commit that matches, run every
-package's tests (README, Tests) and update the commit named at the top of this file.
+and restore the second (`git checkout -p`). Restore `operator/src/replay/` whole (`git checkout -- operator/src/replay`)
+and take engine changes from sapper-replay instead: copy its `src/` files over the ones here, then update the commit
+and blob ids in `runner.test.ts` from `git ls-tree <commit> src/` there. Copy `pay.ts` from sapper-action rather than
+from the monorepo, so the public paths in its comments stay. Then move the submodule to the sapper-contracts commit
+that matches, run every package's tests (README, Tests) and update the commit named at the top of this file.
 
 A fix made here goes into the same file under `integrations/` in the monorepo, so the next sync carries it back.
