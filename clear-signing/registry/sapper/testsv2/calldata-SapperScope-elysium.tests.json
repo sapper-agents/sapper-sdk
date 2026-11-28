@@ -1,0 +1,77 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperScope-elysium.json",
+  "tests": [
+    {
+      "description": "Register a contract on Robinhood Chain with the attester's proof",
+      "rawTx": "0x02f901ad8301863d8080843b9aca008307a12094f026480a540d7cb05dad60f6d6b9925c37fa002380b90184d42a462b00000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237491cc18715fdc9b92af15fea7f87a3f302dbe864d1c48747fd4dabe92d8f9c040000000000000000000000007e5f4552091a69125d5dfcb7b8c2659029395bdf00000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000000000000000000000000000000000006b0c8e7800000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000041ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab00000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Let Sapper watch contract",
+        "interpolatedIntent": "Let Sapper watch 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Disclosure address", "value": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
+          { "label": "Rules fingerprint", "value": "0x491cc18715fdc9b92af15fea7f87a3f302dbe864d1c48747fd4dabe92d8f9c04" }
+        ]
+      }
+    },
+    {
+      "description": "Register a contract on Base with the attester's proof",
+      "rawTx": "0x02f901ad8301863d0180843b9aca008307a12094f026480a540d7cb05dad60f6d6b9925c37fa002380b90184d42a462b000000000000000000000000153b84f377c6c7a7d93bd9a717e48097ca6cfd110000000000000000000000000000000000000000000000000000000000002105491cc18715fdc9b92af15fea7f87a3f302dbe864d1c48747fd4dabe92d8f9c040000000000000000000000006813eb9362372eef6200f3b1dbc3f819671cba6900000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000000000000000000000000000000000006b0c8e7800000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000041ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab00000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Let Sapper watch contract",
+        "interpolatedIntent": "Let Sapper watch 0x153b84F377C6C7a7D93Bd9a717E48097Ca6Cfd11",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x153b84F377C6C7a7D93Bd9a717E48097Ca6Cfd11" },
+          { "label": "Network", "value": "Base" },
+          { "label": "Disclosure address", "value": "0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69" },
+          { "label": "Rules fingerprint", "value": "0x491cc18715fdc9b92af15fea7f87a3f302dbe864d1c48747fd4dabe92d8f9c04" }
+        ]
+      }
+    },
+    {
+      "description": "Change the rules to test",
+      "rawTx": "0x02f88c8301863d0280843b9aca008307a12094f026480a540d7cb05dad60f6d6b9925c37fa002380b86453397b2100000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237223ad88a20effe4828fcd96409fd5164d23b9bea1f252ecaeea30895cc983cddc0",
+      "expected": {
+        "intent": "Change the rules to test",
+        "interpolatedIntent": "Change rules for 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Rules fingerprint", "value": "0x223ad88a20effe4828fcd96409fd5164d23b9bea1f252ecaeea30895cc983cdd" }
+        ]
+      }
+    },
+    {
+      "description": "Change the disclosure address",
+      "rawTx": "0x02f88c8301863d0380843b9aca008307a12094f026480a540d7cb05dad60f6d6b9925c37fa002380b864f66d8f4300000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c00000000000000000000000000000000000000000000000000000000000012370000000000000000000000006813eb9362372eef6200f3b1dbc3f819671cba69c0",
+      "expected": {
+        "intent": "Change disclosure address",
+        "interpolatedIntent": "Seal findings to 0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Disclosure address", "value": "0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69" }
+        ]
+      }
+    },
+    {
+      "description": "Stop watching a contract",
+      "rawTx": "0x02f86c8301863d0480843b9aca008307a12094f026480a540d7cb05dad60f6d6b9925c37fa002380b844459c6c9a00000000000000000000000010c21c8cd96f98f32b59024070939138d07c6c7c0000000000000000000000000000000000000000000000000000000000001237c0",
+      "expected": {
+        "intent": "Stop watching contract",
+        "interpolatedIntent": "Stop Sapper watching 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperBountyPot-elysium.json",
+  "dataProvider": { "tokens": { "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65": { "symbol": "USDC", "decimals": 6, "name": "USDC" } } },
+  "tests": [
+    {
+      "description": "Add 25,000 USDC to the pot",
+      "rawTx": "0x02f84b8301863d8080843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a4ca1d209d00000000000000000000000000000000000000000000000000000005d21dba00c0",
+      "expected": {
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add 25000 USDC to bounty pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "25000 USDC" }]
+      }
+    },
+    {
+      "description": "Add 25,000 USDC to the pot with a permit",
+      "rawTx": "0x02f8cc8301863d0180843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80b8a4c8b4f11300000000000000000000000000000000000000000000000000000005d21dba00000000000000000000000000000000000000000000000000000000006b14777a000000000000000000000000000000000000000000000000000000000000001b11111111111111111111111111111111111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222c0",
+      "expected": {
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add 25000 USDC to bounty pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "25000 USDC" }, { "label": "Permit expires", "value": "2026-12-05 20:43:38Z" }]
+      }
+    },
+    {
+      "description": "Withdraw 2,500 USDC from the pot",
+      "rawTx": "0x02f84b8301863d0280843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a42e1a7d4d000000000000000000000000000000000000000000000000000000009502f900c0",
+      "expected": {
+        "intent": "Withdraw from bounty pot",
+        "interpolatedIntent": "Withdraw 2500 USDC from pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "2500 USDC" }]
+      }
+    },
+    {
+      "description": "Set the bounty table to the default prices",
+      "rawTx": "0x02f8ac8301863d0380843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80b88407a86ac900000000000000000000000000000000000000000000000000000002540be400000000000000000000000000000000000000000000000000000000009502f900000000000000000000000000000000000000000000000000000000001dcd65000000000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Set bounty table",
+        "interpolatedIntent": "Set all four bounty prices",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Critical", "value": "10000 USDC" },
+          { "label": "High", "value": "2500 USDC" },
+          { "label": "Medium", "value": "500 USDC" },
+          { "label": "Low", "value": "0 USDC" }
+        ]
+      }
+    },
+    {
+      "description": "Withdraw 1.25 USDC of earnings",
+      "rawTx": "0x02f84b8301863d0480843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a46e70096e00000000000000000000000000000000000000000000000000000000001312d0c0",
+      "expected": {
+        "intent": "Withdraw earnings",
+        "interpolatedIntent": "Withdraw 1.25 USDC of earnings",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "1.25 USDC" }]
+      }
+    },
+    {
+      "description": "Pay out a reviewed finding",
+      "rawTx": "0x02f84b8301863d0580843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a4987757ddcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Pay out finding",
+        "interpolatedIntent": "Pay out a reviewed finding",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Return an expired claim to its pot",
+      "rawTx": "0x02f84b8301863d0680843b9aca008307a120944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a47d2c2931cf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Refund expired claim",
+        "interpolatedIntent": "Return expired claim to pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    }
+  ]
+}

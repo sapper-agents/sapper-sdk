@@ -1,0 +1,71 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperBountyPot",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0x4F1B5280f5B20742f4bab3f4de6a66D89B1c7dDb" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Bounty Pot",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:43:38Z" },
+    "constants": { "asset": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65" }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "fund(uint256 amount)": {
+        "$id": "fund",
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add {amount} to bounty pot",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "fundWithPermit(uint256 amount,uint256 deadline,uint8 v,bytes32 r,bytes32 s)": {
+        "$id": "fundWithPermit",
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add {amount} to bounty pot",
+        "fields": [
+          { "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" },
+          { "path": "deadline", "label": "Permit expires", "format": "date", "params": { "encoding": "timestamp" } },
+          { "path": "v", "label": "Signature v", "format": "raw", "visible": "never" },
+          { "path": "r", "label": "Signature r", "format": "raw", "visible": "never" },
+          { "path": "s", "label": "Signature s", "format": "raw", "visible": "never" }
+        ]
+      },
+      "withdraw(uint256 amount)": {
+        "$id": "withdraw",
+        "intent": "Withdraw from bounty pot",
+        "interpolatedIntent": "Withdraw {amount} from pot",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "setTable((uint128 crit,uint128 high,uint128 med,uint128 low) t)": {
+        "$id": "setTable",
+        "intent": "Set bounty table",
+        "interpolatedIntent": "Set all four bounty prices",
+        "fields": [
+          { "path": "t.crit", "label": "Critical", "$ref": "$.display.definitions.asset" },
+          { "path": "t.high", "label": "High", "$ref": "$.display.definitions.asset" },
+          { "path": "t.med", "label": "Medium", "$ref": "$.display.definitions.asset" },
+          { "path": "t.low", "label": "Low", "$ref": "$.display.definitions.asset" }
+        ]
+      },
+      "withdrawEarnings(uint256 amount)": {
+        "$id": "withdrawEarnings",
+        "intent": "Withdraw earnings",
+        "interpolatedIntent": "Withdraw {amount} of earnings",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "settle(bytes32 findingId)": {
+        "$id": "settle",
+        "intent": "Pay out finding",
+        "interpolatedIntent": "Pay out a reviewed finding",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      },
+      "reclaimExpired(bytes32 findingId)": {
+        "$id": "reclaimExpired",
+        "intent": "Refund expired claim",
+        "interpolatedIntent": "Return expired claim to pot",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      }
+    }
+  }
+}

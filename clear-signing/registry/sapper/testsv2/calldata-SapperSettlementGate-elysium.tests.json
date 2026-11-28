@@ -1,0 +1,130 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperSettlementGate-elysium.json",
+  "dataProvider": { "tokens": { "0xcf8d755428ad4000e3a173e0aa087c0df06e94b9": { "symbol": "SAPR", "decimals": 18, "name": "SapperAgents" } } },
+  "tests": [
+    {
+      "description": "Post the bond for a High claim",
+      "rawTx": "0x02f86c8301863d8080843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980b844518dd28acf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c0000000000000000000000000000000000000000000000000000000000000002c0",
+      "expected": {
+        "intent": "Post claim bond",
+        "interpolatedIntent": "Bond a High claim",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" },
+          { "label": "Claimed severity", "value": "High" }
+        ]
+      }
+    },
+    {
+      "description": "Post the bond for a Low claim",
+      "rawTx": "0x02f86c8301863d0180843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980b844518dd28acf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c0000000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Post claim bond",
+        "interpolatedIntent": "Bond a Low claim",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" },
+          { "label": "Claimed severity", "value": "Low" }
+        ]
+      }
+    },
+    {
+      "description": "Take back a bond no claim used",
+      "rawTx": "0x02f84b8301863d0280843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980a436d9451acf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Cancel claim bond",
+        "interpolatedIntent": "Take back an unused claim bond",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Return the bond of a claim refunded at expiry",
+      "rawTx": "0x02f84b8301863d0380843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980a44ec7eb84cf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20cc0",
+      "expected": {
+        "intent": "Return claim bond",
+        "interpolatedIntent": "Return an expired claim's bond",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" }]
+      }
+    },
+    {
+      "description": "Withdraw a returned High bond",
+      "rawTx": "0x02f84b8301863d0480843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980a4aea76ccb000000000000000000000000000000000000000000002a5a058fc295ecffffffc0",
+      "expected": {
+        "intent": "Withdraw bond credit",
+        "interpolatedIntent": "Withdraw 199999.999999999999999999 SAPR bond credit",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "199999.999999999999999999 SAPR" }]
+      }
+    },
+    {
+      "description": "Send slashed bonds to the treasury",
+      "rawTx": "0x02eb8301863d0580843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980842494b101c0",
+      "expected": {
+        "intent": "Collect slashed bonds",
+        "interpolatedIntent": "Send slashed bonds to treasury",
+        "owner": "Sapper",
+        "fields": []
+      }
+    },
+    {
+      "description": "Contest a finding as Medium",
+      "rawTx": "0x02f8ac8301863d0680843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980b884c64cd776cf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000005713eead7f3154c55f27c0c341c65a326f6f191173cbaf5c7c6602a5c305b259c0",
+      "expected": {
+        "intent": "Contest finding",
+        "interpolatedIntent": "Contest as Medium",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" },
+          { "label": "Proposed severity", "value": "Medium" },
+          { "label": "Evidence fingerprint", "value": "0x5713eead7f3154c55f27c0c341c65a326f6f191173cbaf5c7c6602a5c305b259" }
+        ]
+      }
+    },
+    {
+      "description": "Contest a finding as a duplicate",
+      "rawTx": "0x02f8ac8301863d0780843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980b884c64cd776cf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c00000000000000000000000000000000000000000000000000000000000000000cef450a922e7533a10e21a9a1635dd4b15f3135d1240ac0160e40d25be2a5245713eead7f3154c55f27c0c341c65a326f6f191173cbaf5c7c6602a5c305b259c0",
+      "expected": {
+        "intent": "Contest finding",
+        "interpolatedIntent": "Contest as Low",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" },
+          { "label": "Proposed severity", "value": "Low" },
+          { "label": "Duplicate of", "value": "0x0cef450a922e7533a10e21a9a1635dd4b15f3135d1240ac0160e40d25be2a524" },
+          { "label": "Evidence fingerprint", "value": "0x5713eead7f3154c55f27c0c341c65a326f6f191173cbaf5c7c6602a5c305b259" }
+        ]
+      }
+    },
+    {
+      "description": "Keep a contested finding at High",
+      "rawTx": "0x02f88c8301863d0880843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980b8644581c2abcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Resolve dispute",
+        "interpolatedIntent": "Resolve a contested finding",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" },
+          { "label": "Reject finding", "value": "false" },
+          { "label": "Severity if kept", "value": "High" }
+        ]
+      }
+    },
+    {
+      "description": "Resolve a dispute by rejecting the finding",
+      "rawTx": "0x02f88c8301863d0980843b9aca008307a12094a370f7ef57772ca1371c7646501028baedc5e51980b8644581c2abcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c00000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000001c0",
+      "expected": {
+        "intent": "Resolve dispute",
+        "interpolatedIntent": "Resolve a contested finding",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcf8ea0684cb0f5b7f5f6f62804b4add3f40cb9b9772f700d32a8bdc8f3cfe20c" },
+          { "label": "Reject finding", "value": "true" },
+          { "label": "Severity if kept", "value": "Critical" }
+        ]
+      }
+    }
+  ]
+}

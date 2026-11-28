@@ -1,0 +1,57 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperScope",
+    "contract": { "deployments": [{ "chainId": 99901, "address": "0xf026480a540d7cB05Dad60f6d6b9925c37fa0023" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Scope",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-28T20:43:36Z" }
+  },
+  "display": {
+    "formats": {
+      "optIn(address target,uint64 chainId,bytes32 invariantsRoot,address disclosureAddr,bytes controlProof)": {
+        "$id": "optIn",
+        "intent": "Let Sapper watch contract",
+        "interpolatedIntent": "Let Sapper watch {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "disclosureAddr", "label": "Disclosure address", "format": "addressName", "params": { "types": ["eoa"] } },
+          { "path": "invariantsRoot", "label": "Rules fingerprint", "format": "raw", "visible": "optional" },
+          { "path": "controlProof", "label": "Control proof", "format": "raw", "visible": "never" }
+        ]
+      },
+      "updateInvariants(address target,uint64 chainId,bytes32 newRoot)": {
+        "$id": "updateInvariants",
+        "intent": "Change the rules to test",
+        "interpolatedIntent": "Change rules for {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "newRoot", "label": "Rules fingerprint", "format": "raw" }
+        ]
+      },
+      "updateDisclosure(address target,uint64 chainId,address addr)": {
+        "$id": "updateDisclosure",
+        "intent": "Change disclosure address",
+        "interpolatedIntent": "Seal findings to {addr}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "addr", "label": "Disclosure address", "format": "addressName", "params": { "types": ["eoa"] } }
+        ]
+      },
+      "optOut(address target,uint64 chainId)": {
+        "$id": "optOut",
+        "intent": "Stop watching contract",
+        "interpolatedIntent": "Stop Sapper watching {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" }
+        ]
+      }
+    }
+  }
+}
