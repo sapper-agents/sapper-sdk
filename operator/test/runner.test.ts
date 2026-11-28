@@ -209,7 +209,7 @@ test("the recorded gates are the ones in the contracts' deployment records", asy
 
 // Checkers only agree when every engine measures a bundle to the same hash, so this one is pinned: a change to the
 // engine that moves it changes every Checker's vote.
-test("a bundle that reproduces measures to the same result hash as before", async () => {
+test("a bundle that reproduces measures to its pinned result hash", async () => {
   const attacker = "0x00000000000000000000000000000000000a77ac" as Address;
   const bundle: Bundle = { version: 1, chainId: CHAIN_ID, target: proxy, forkBlock: setupBlock, attacker, calls: [{ to: proxy, data: withdraw(attacker, parseEther("12")), value: "0" }], claim: { kind: "balance", token: "eth" } };
   const m = await measure(bundle);
