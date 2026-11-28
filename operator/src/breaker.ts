@@ -2,7 +2,7 @@ import { keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, identityAbi, operatorsAbi, potAbi, SEVERITY_NAME } from "./abi";
 import { claimMessage, replayInputs, seal, type Api } from "./api";
 import { connect, explain, forkFor, tokens } from "./chain";
-import { bundle as bundleSchema, bundleHash, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
+import { bundle as bundleSchema, bundleHash, priceTable, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
 
 // `gate` is Sapper's settlement gate, for a chain this kit has no record of.
 const text = explain;
@@ -65,7 +65,7 @@ export async function breaker(opts: BreakerOptions) {
     const lab = await forkFor(opts, b);
     try {
       const m = await replay(lab, b, rules, watchTokens);
-      return { confirmed: m.confirmed, reason: m.reason, ...rate(b, m, rules, net.prices), measurement: m };
+      return { confirmed: m.confirmed, reason: m.reason, ...rate(b, m, rules, priceTable.parse(net.prices)), measurement: m };
     } finally {
       await lab.stop();
     }

@@ -293,14 +293,16 @@ test("no bundle on file, or one that is not the claimed one, is voted as a faile
   const unfiled = await claim(bundle);
   const swapped = await claim(bundle, keccak256(toHex("some other bundle")));
   const garbled = await claim(bundle);
+  const doubled = await claim(bundle);
   packages.set(unfiled, null);
   packages.set(swapped, { bundle, rules: [], watchTokens: [], prices: net.prices });
   packages.set(garbled, { bundle, rules: [], watchTokens: [], prices: { eth: { usd: "a lot", decimals: 18 } } } as never);
+  packages.set(doubled, { bundle, rules: [], watchTokens: [], prices: { ...net.prices, ETH: { usd: 1, decimals: 18 } } });
 
   await runner.tick();
   await warp(6 * 60);
   await runner.tick();
-  for (const id of [unfiled, swapped, garbled]) expect(await voteOf(id)).toMatchObject({ revealed: true, passed: false, resultHash: UNAVAILABLE });
+  for (const id of [unfiled, swapped, garbled, doubled]) expect(await voteOf(id)).toMatchObject({ revealed: true, passed: false, resultHash: UNAVAILABLE });
 }, 120_000);
 
 test("a round the runner never had a salt for says so once, and is never revealed late", async () => {

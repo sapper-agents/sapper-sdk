@@ -1,7 +1,7 @@
 import sodium from "libsodium-wrappers";
 import type { Address, Hex } from "viem";
 import { z } from "zod";
-import { rule, type Bundle, type Prices, type Rule } from "./replay";
+import { priceTable, ruleSet, type Bundle, type Prices, type Rule } from "./replay";
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -29,10 +29,11 @@ export type WatchedScope = { target: Address; chainId: number; since: number | n
 export type ReplayPackage = { bundle: Bundle; rules: Rule[]; watchTokens: string[]; prices: Prices };
 
 // A contract's rules and watch tokens, within the limits Sapper's API takes them from its owner.
-const inputs = { rules: rule.array().max(32), watchTokens: z.array(z.string().regex(/^0x[0-9a-fA-F]{40}$/)).max(16) };
+const inputs = { rules: ruleSet.max(32), watchTokens: z.array(z.string().regex(/^0x[0-9a-fA-F]{40}$/)).max(16) };
 export const replayInputs = z.object(inputs);
-// The bundle is checked against the claim on chain; the rest is checked here.
-export const replayPackage = z.object({ bundle: z.unknown(), ...inputs, prices: z.record(z.string(), z.object({ usd: z.number().nonnegative(), decimals: z.number().int().min(0).max(255) })) });
+// The bundle is checked against the claim on chain; the rest is checked here. Prices are read the way every Checker
+// reads them, keys lowercased, so the rubric finds each asset's price.
+export const replayPackage = z.object({ bundle: z.unknown(), ...inputs, prices: priceTable });
 
 export const packageMessage = (findingId: string, key: string, issued: string) => `Sapper replay package\nFinding: ${findingId}\nKey: ${key}\nIssued: ${issued}`;
 export const claimMessage = (findingId: string, digest: string) => `Sapper operator claim\nFinding: ${findingId}\nBundle: ${digest}`;
