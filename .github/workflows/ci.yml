@@ -46,6 +46,15 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: uv venv --python 3.12 && uv pip install -e "sapper-agents[openai-agents]" -e langchain-sapper pytest langchain-tests langgraph
       - run: uv run --no-project pytest -q -W error -p no:asyncio sapper-agents/tests langchain-sapper/tests
+      - name: the same tests on python 3.10, with each dependency at the lowest version the packages allow
+        run: |
+          uv venv /tmp/floors --python 3.10
+          # httpx and pydantic at the lowest openai-agents 0.26 takes; langgraph-checkpoint 4 needs a newer langchain-core.
+          uv pip install --python /tmp/floors -e "sapper-agents[openai-agents]" -e langchain-sapper pytest langchain-tests langgraph \
+            eth-account==0.13.5 eth-keys==0.5.0 eth-utils==4.1.1 pynacl==1.5.0 openai-agents==0.26.0 langchain-core==1.0.0 \
+            httpx==0.28.1 pydantic==2.12.2 "langgraph-checkpoint<4"
+          /tmp/floors/bin/python -m pytest -q -W error -p no:asyncio sapper-agents/tests langchain-sapper/tests
+      - run: uvx ruff@0.17.6 check --select E,F,W,B --ignore E501 . ../../clear-signing
       - run: uv build --out-dir /tmp/dist sapper-agents && uv build --out-dir /tmp/dist langchain-sapper
       - run: uvx twine check --strict /tmp/dist/*
 
