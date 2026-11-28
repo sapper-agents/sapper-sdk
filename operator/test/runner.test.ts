@@ -606,7 +606,7 @@ test("a gate without the operator network, a gate with no code and a contract th
   const old = await deploy(CONTRACTS, "MockGate.sol", "MockGate");
   await send(GOV, old.address, old.abi, "setCheckerNet", [net.contracts.checkerNet]);
   await send(GOV, old.address, old.abi, "setPot", [net.contracts.pot]);
-  await expect(sapperOn(url, old.address)).rejects.toThrow("The operator network is not on Robinhood Chain yet: its settlement gate has no operator-network functions. It opens with the Elysium release.");
+  await expect(sapperOn(url, old.address)).rejects.toThrow("The operator network is not on Robinhood Chain: its settlement gate has no operator-network functions.");
   const empty = "0x000000000000000000000000000000000000dead";
   await expect(sapperOn(url, empty)).rejects.toThrow(`SAPPER_GATE (${empty}) has no contract on Robinhood Chain.`);
   await expect(sapperOn(url, net.contracts.bountyToken)).rejects.toThrow(`SAPPER_GATE (${net.contracts.bountyToken}) is not a Sapper settlement gate on Robinhood Chain.`);
@@ -639,7 +639,7 @@ test("the CLI checks the command before any setting, names OPERATOR_KEY without 
   expect(JSON.parse(status.out)).toMatchObject({ stake: expect.stringMatching(/^[\d,.]+ TUSD$/), pendingUnstake: expect.stringMatching(/ TUSD$/), unpaid: expect.stringMatching(/ TUSD$/) });
 }, 60_000);
 
-test("info and scopes on an API that has no operator routes yet say when the network opens", async () => {
+test("info and scopes on an API without operator routes name its origin only", async () => {
   const closed = Bun.serve({ port: 0, fetch: () => new Response("404 Not Found", { status: 404 }) });
   // The stand-in answers from this process, so the CLI runs without blocking it.
   const run = async (args: string[], env: Record<string, string>) => {
@@ -649,7 +649,7 @@ test("info and scopes on an API that has no operator routes yet say when the net
   try {
     const at = `http://127.0.0.1:${closed.port}`;
     for (const command of ["scopes", "info"]) {
-      expect(await run([command], { SAPPER_API: `${at}/v1?key=SECRETKEY123`, RPC_URL: url })).toEqual({ code: 1, err: `The operator network opens with Sapper's Elysium release. ${at} does not offer it yet.` });
+      expect(await run([command], { SAPPER_API: `${at}/v1?key=SECRETKEY123`, RPC_URL: url })).toEqual({ code: 1, err: `Sapper's API at ${at} does not offer the operator network.` });
     }
   } finally {
     closed.stop(true);

@@ -133,7 +133,7 @@ export async function sapperOn(rpc: string, gate?: Address) {
   });
   // Robinhood Chain's gate is the v1.0.0 release, from before the operator network.
   const [operators, ...bonds] = await Promise.all([fromGate("operators"), ...SEVERITIES.map((s) => read(pub.readContract({ address: at, abi: gateAbi, functionName: "bondFor", args: [SEVERITY[s]] })))]).catch((err) => {
-    throw isRevert(err) ? new Error(`The operator network is not on ${where} yet: its settlement gate has no operator-network functions. It opens with the Elysium release.`) : err;
+    throw isRevert(err) ? new Error(`The operator network is not on ${where}: its settlement gate has no operator-network functions.`) : err;
   });
   const token = await read(pub.readContract({ address: checkerNet, abi: checkerNetAbi, functionName: "stakeToken" }));
   const [symbol, decimals] = await Promise.all([

@@ -76,9 +76,9 @@ export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch 
     } catch {
       parsed = undefined;
     }
-    // A route the API does not have yet answers with its router's plain 404.
+    // A route the API does not have answers with its router's plain 404.
     const object = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
-    if (res.status === 404 && !object) throw new ApiError(404, `The operator network opens with Sapper's Elysium release. ${at} does not offer it yet.`);
+    if (res.status === 404 && !object) throw new ApiError(404, `Sapper's API at ${at} does not offer the operator network.`);
     if (parsed === undefined) throw new ApiError(res.status, `Sapper's API at ${at} answered ${res.status} without JSON`);
     if (!res.ok) throw new ApiError(res.status, (parsed as { error?: string }).error ?? `Sapper's API at ${at} answered ${res.status}`);
     return parsed as T;
