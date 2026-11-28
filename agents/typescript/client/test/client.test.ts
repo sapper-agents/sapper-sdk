@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { privateKeyToAccount } from "viem/accounts";
 import { encodeFunctionData, erc20Abi, getAddress, keccak256, maxUint256, toBytes, verifyMessage, type Hex } from "viem";
-import { DISCLOSURE_MESSAGE, keypairFromSignature, openSealed, SapperClient, SapperError, signerFromAccount, type Approval, type SapperSigner } from "../src/index.js";
+import { DEFAULT_API_URL, DISCLOSURE_MESSAGE, keypairFromSignature, openSealed, SapperClient, SapperError, signerFromAccount, type Approval, type SapperSigner } from "../src/index.js";
 import { PERMIT2 } from "../src/pay.js";
 import vectors from "../../../test-vectors.json" with { type: "json" };
-import { ASSET, fakeApi, type FakeOptions } from "./fake-api.js";
+import { ASSET, fakeApi, TREASURY, type FakeOptions } from "./fake-api.js";
 
 const owner = privateKeyToAccount(vectors.privateKey as Hex);
 const signer = signerFromAccount(owner);
@@ -72,7 +72,7 @@ test("the quote names each lane a wallet can pay, in Sapper's order, with its pr
 test("on Robinhood Chain a paid scan signs one EIP-3009 payment and proves control by the challenge", async () => {
   const { api, client } = setup();
   const order = await client.scan({ contract: VAULT, signer });
-  expect(order).toMatchObject({ status: "queued", target: vault, chainId: 4663, paid: "25 USDG on Robinhood Chain" });
+  expect(order).toMatchObject({ status: "queued", target: VAULT, chainId: 4663, paid: "25 USDG on Robinhood Chain" });
   const [post] = posts(api);
   expect(post!.headers["payment-signature"]).toBeUndefined();
   const payment = decode(post!.headers["x-payment"]!);
@@ -275,7 +275,7 @@ test("$SAPR pays only when chosen, for the amount its quote names, and every lan
   expect(err.message).toContain("which pays only when you choose the sapr lane");
 
   const misquoted = elysium({ approved: [owner.address], lanes: (l) => [{ ...l[2]!, amount: "6000000000000000000000000" }] }, { lane: "sapr" });
-  await expect(misquoted.client.scan({ contract: VAULT, signer })).rejects.toThrow("Sapper's $SAPR quote names a different amount than its lane asks for.");
+  await expect(misquoted.client.scan({ contract: VAULT, signer })).rejects.toMatchObject({ code: "quote_mismatch" });
   expect(posts(misquoted.api)).toHaveLength(0);
 
   const long = (lanes: Record<string, unknown>[]) => lanes.map((l) => ({ ...l, maxTimeoutSeconds: 86_400 }));
@@ -313,4 +313,64 @@ test("an advisory whose report is still sealing is pending, not missing", async 
   const { order } = await client.scan({ contract: VAULT, signer });
   api.setStatus(order, "advisory");
   await expect(client.openReport(order, signer)).rejects.toThrow("The report is still being sealed");
+});
+
+test("a route Sapper has not opened yet is unavailable and says when it opens", async () => {
+  const plain = () => new Response("404 Not Found", { status: 404, headers: { "content-type": "text/plain" } });
+  for (const answer of [plain, () => new Response(null, { status: 404 })]) {
+    const { client } = setup({ answers: { "/chains": answer, "/contracts/.*": answer } });
+    for (const call of [() => client.status(VAULT), () => client.status(VAULT, { chainId: 4663 }), () => client.home()]) {
+      const err = await call().catch((e) => e);
+      expect(err).toMatchObject({ code: "unavailable", status: 404 });
+      expect(err.message).toBe("This part of Sapper's API opens with the Elysium release. https://api.test does not offer it yet.");
+    }
+  }
+  const { client } = setup({ answers: { "/contracts/.*": () => Response.json({ error: "Unknown chain." }, { status: 404 }) } });
+  await expect(client.status(VAULT, { chainId: 1 })).rejects.toMatchObject({ code: "not_found", message: "Unknown chain." });
+});
+
+test("the quote works while the chain list is not open, on the lane of the chain the client pays on", async () => {
+  const closed = { "/chains": () => new Response("404 Not Found", { status: 404 }) };
+  const production = (o: FakeOptions = {}, c: Partial<ConstructorParameters<typeof SapperClient>[0]> = {}) => {
+    const api = fakeApi({ ...o, answers: { ...closed, ...o.answers } });
+    return { api, client: new SapperClient({ fetch: api.fetch, ...c }) };
+  };
+  const pinned = production({}, { chainId: 4663 });
+  expect(await pinned.client.quote()).toMatchObject({ chainId: 4663, chain: "Robinhood Chain", price: 25_000_000n, priceLabel: "25 USDG on Robinhood Chain" });
+  expect(pinned.client.apiUrl).toBe(DEFAULT_API_URL);
+  expect(pinned.api.calls.map((c) => c.path)).toEqual(["/scan/quote", "/chains"]);
+
+  // Sapper's own API settles on Robinhood Chain until it lists its chains.
+  expect((await production().client.quote()).lanes.map((l) => [l.kind, l.chainId])).toEqual([["home", 4663]]);
+  const elsewhere = production({ answers: { "/scan/quote": () => Response.json({ x402Version: 1, accepts: [{ scheme: "exact", network: "eip155:1", maxAmountRequired: "25000000", payTo: TREASURY, asset: ASSET, extra: { name: "Global Dollar", version: "1" } }] }) } });
+  await expect(elsewhere.client.quote()).rejects.toMatchObject({ code: "no_lane", message: "The offer asks for a payment on chain 1, and this client pays Sapper on Robinhood Chain. Nothing was signed." });
+  await expect(production({}, { chainId: 99901 }).client.quote()).rejects.toThrow("asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium");
+
+  const other = fakeApi({ answers: closed });
+  const err = await new SapperClient({ apiUrl: "https://api.test", fetch: other.fetch }).quote().catch((e) => e);
+  expect(err).toMatchObject({ code: "unavailable" });
+  expect(err.message).toContain("new SapperClient({ chainId: 4663 })");
+  expect(err.message).toEndWith("Nothing was signed.");
+
+  // When the chain list answers, it names the chain the offer's own lane pays on.
+  const listed = setup({}, { chainId: 99901 });
+  expect((await listed.client.quote()).lanes.map((l) => l.kind)).toEqual(["home"]);
+});
+
+test("waitForResult times out with the order and how to keep waiting", async () => {
+  const { client } = setup();
+  const { order } = await client.scan({ contract: VAULT, signer });
+  const err = await client.waitForResult(order, { timeoutMs: 50, intervalMs: 10 }).catch((e) => e);
+  expect(err).toMatchObject({ code: "timed_out" });
+  expect(err.message).toBe(`Scan ${order} is not done after 0.05 seconds: waiting for a scanner. It keeps running. Call waitForResult("${order}") to keep waiting, or scanResult("${order}") to check it once.`);
+});
+
+test("a second 412 after the approval was sent names its transaction", async () => {
+  const { api, client } = elysium({}, { lane: "elysium" });
+  const w = counting(signer);
+  const err = await client.scan({ contract: VAULT, signer: w.signer, approve: true }).catch((e) => e);
+  expect(err).toMatchObject({ code: "approval_needed", approve: { chainId: 99901, to: getAddress(ASSET) } });
+  expect(err.message).toBe(`The Permit2 approval was sent in 0x${"ef".repeat(32)} and Sapper does not see it yet. Nothing was charged. Scan again once it confirms.`);
+  expect(w.calls.sent).toHaveLength(1);
+  expect(api.orders.size).toBe(0);
 });

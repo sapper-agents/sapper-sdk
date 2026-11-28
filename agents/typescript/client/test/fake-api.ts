@@ -33,6 +33,8 @@ export type FakeOptions = {
   lanes?: (lanes: Record<string, unknown>[]) => Record<string, unknown>[];
   /** Order lookups fail, as when the API drops a request just after a payment. */
   lookupFails?: boolean;
+  /** Answers in place of the usual ones, by path pattern, for example a router's plain 404 for a route not open yet. */
+  answers?: Record<string, () => Response>;
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -107,6 +109,8 @@ export function fakeApi(options: FakeOptions = {}) {
   }
 
   async function handle(method: string, path: string, query: URLSearchParams, headers: Record<string, string>, body: any): Promise<Response> {
+    const answer = Object.entries(options.answers ?? {}).find(([pattern]) => new RegExp(`^${pattern}$`).test(path));
+    if (answer) return answer[1]();
     if (method === "GET" && path === "/chains") return json({ settlement: chainId, chains: [{ id: chainId, name: elysium ? "Elysium" : "Robinhood Chain", settlement: true }] });
     let m = path.match(/^\/contracts\/(\d+)\/(0x[0-9a-fA-F]{40})$/);
     if (method === "GET" && m) {

@@ -1,20 +1,53 @@
 import sodium from "libsodium-wrappers";
-import { createPublicClient, createWalletClient, defineChain, getAddress, http, isAddress, keccak256, recoverTypedDataAddress, toBytes, type Address, type Hex, type LocalAccount, type TypedDataDefinition } from "viem";
-import { chainIdOf, checkApproval, costOf, kindOf, laneText, paymentHeaders, pickLane, readOffer, signPayment, type Lane, type LaneKind, type Offer, type Payment, type TypedDataSigner } from "./pay.js";
+import { createPublicClient, createWalletClient, defineChain, getAddress, http, keccak256, recoverTypedDataAddress, toBytes, type Address, type Hex, type LocalAccount, type TypedDataDefinition } from "viem";
+import { origin, quiet, SapperError, type Approval } from "./errors.js";
+import { chainIdOf, checkApproval, costOf, kindOf, LANE_KINDS, laneText, paymentHeaders, readOffer, signPayment, type Lane, type LaneKind, type Offer, type Payment, type TypedDataSigner } from "./pay.js";
+import { cleanRules, type Rule, type Severity } from "./rules.js";
 
 export { LANE_KINDS, type Lane, type LaneKind, type Offer } from "./pay.js";
+export { quiet, SapperError, type Approval, type SapperErrorCode } from "./errors.js";
+export type { Rule, Severity } from "./rules.js";
 
 export const DEFAULT_API_URL = "https://api.sapperagents.com";
 /** $25 in micro-dollars, the one-off scan price. A lane that costs more is refused before anything is signed. */
 export const DEFAULT_MAX_PRICE = 25_000_000n;
+/** The highest spending cap `dollarUnits` takes, in US dollars, as in the GitHub Action. */
+export const MAX_PRICE_DOLLARS = 1_000;
 // Must match the message the Sapper console and @sapper-agents/mcp sign: a different message derives a different key.
 export const DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the key that opens your private Sapper findings. It does not authorize any transaction.";
 // Public endpoints for the one approval a Permit2 lane may need first. Other chains need `rpcUrls`.
 const PUBLIC_RPC: Record<number, string> = { 99901: "https://rpc.elysium.kinetiq.xyz" };
 const KNOWN: Record<number, string> = { 8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain" };
+// The chain each lane pays on. The home lane pays on the chain Sapper settles on.
+const LANE_CHAINS: Record<Exclude<LaneKind, "home">, number> = { base: 8453, elysium: 99901, sapr: 99901 };
+// The chain Sapper's own API settles on while it does not list its chains, which it does from the Elysium release.
+const SETTLES_ON: Record<string, number> = { [DEFAULT_API_URL]: 4663 };
+// secp256k1's group order: a private key is a number from 1 to this, exclusive.
+const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const ONE_CENT = 10_000n;
 
-/** One transaction a payment needs first: the Permit2 approval of a lane's token. */
-export type Approval = { chainId: number; to: Address; data: Hex };
+const chainName = (id: number) => KNOWN[id] ?? `chain ${id}`;
+const shown = (v: unknown) => (typeof v === "string" ? `"${v}"` : typeof v === "bigint" ? `${v}n` : String(v));
+
+/**
+ * A private key as viem takes it: 64 hex characters, with or without 0x, spaces around it ignored. `name` says where
+ * it came from in the error, which never quotes the key, in hex or as a number.
+ */
+export function privateKey(raw: unknown, name = "The key"): Hex {
+  const m = /^(?:0x)?([0-9a-f]{64})$/i.exec(typeof raw === "string" ? raw.trim() : "");
+  if (!m) throw new SapperError("invalid_key", `${name} is not a private key: it needs 64 hex characters, with or without 0x.`);
+  const n = BigInt(`0x${m[1]}`);
+  if (n === 0n || n >= CURVE_ORDER) throw new SapperError("invalid_key", `${name} is not a private key an Ethereum account can have.`);
+  return `0x${m[1]!.toLowerCase()}`;
+}
+
+// A failed RPC call on the approval path. The endpoint's URL often carries a provider key, so the message names the
+// chain and never the endpoint, and the error keeps no cause.
+function rpcFailed(err: unknown, what: string, after = "") {
+  let reached = true;
+  for (let e = err as { name?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.name === "HttpRequestError" || e.name === "TimeoutError") reached = false;
+  return new SapperError(reached ? "request_failed" : "unavailable", `${what}: ${quiet(err).replace(/\.$/, "")}. Nothing was charged.${after}`);
+}
 
 /** The wallet that pays for a scan, proves control of the target and opens the report. */
 export type SapperSigner = {
@@ -37,25 +70,26 @@ export function signerFromAccount(account: LocalAccount | Pick<LocalAccount, "ad
     signTypedData: (typedData) => account.signTypedData(typedData),
     async sendTransaction(tx) {
       const rpc = rpcs[tx.chainId];
-      if (!rpc) throw new SapperError("approval_needed", `Give signerFromAccount an RPC endpoint for chain ${tx.chainId} (rpcUrls) to send the Permit2 approval. Nothing was charged.`);
+      const where = chainName(tx.chainId);
+      if (!rpc) throw new SapperError("approval_needed", `Give signerFromAccount an RPC endpoint for ${where} (rpcUrls[${tx.chainId}]) to send the Permit2 approval. Nothing was charged.`);
       if (!("signTransaction" in account)) throw new SapperError("unsupported_wallet", "This account cannot send transactions. Send the Permit2 approval from the wallet itself.");
-      const chain = defineChain({ id: tx.chainId, name: KNOWN[tx.chainId] ?? `Chain ${tx.chainId}`, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
-      const pub = createPublicClient({ chain, transport: http(rpc) });
-      const served = await pub.getChainId();
-      if (served !== tx.chainId) throw new SapperError("approval_needed", `The RPC endpoint for chain ${tx.chainId} serves chain ${served}, so the Permit2 approval was not sent. Nothing was charged.`);
-      const hash = await createWalletClient({ account, chain, transport: http(rpc) }).sendTransaction({ to: tx.to, data: tx.data });
-      const receipt = await pub.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") throw new SapperError("payment_refused", `The Permit2 approval ${hash} reverted. Nothing was charged.`);
+      const chain = defineChain({ id: tx.chainId, name: where, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+      const transport = http(rpc, { timeout: 30_000 });
+      const pub = createPublicClient({ chain, transport });
+      const served = await pub.getChainId().catch((err) => Promise.reject(rpcFailed(err, `The RPC endpoint for ${where} did not answer, so the Permit2 approval was not sent`)));
+      if (served !== tx.chainId) throw new SapperError("approval_needed", `The RPC endpoint for ${where} serves ${chainName(served)}, so the Permit2 approval was not sent. Nothing was charged.`);
+      // Gas estimation, the nonce and fees are read inside sendTransaction.
+      const hash = await createWalletClient({ account, chain, transport })
+        .sendTransaction({ to: tx.to, data: tx.data })
+        .catch((err) => Promise.reject(rpcFailed(err, `The Permit2 approval was not sent on ${where}`)));
+      const receipt = await pub
+        .waitForTransactionReceipt({ hash, timeout: 120_000 })
+        .catch((err) => Promise.reject(rpcFailed(err, `The Permit2 approval ${hash} was sent on ${where}, and its receipt could not be read`, " Scan again once it confirms.")));
+      if (receipt.status !== "success") throw new SapperError("payment_refused", `The Permit2 approval ${hash} reverted on ${where}. Nothing was charged.`);
       return hash;
     },
   };
 }
-
-export type Severity = "Critical" | "High" | "Medium" | "Low";
-
-type Operand = { call: { target: string; fn: string; args?: string[] } } | { const: string };
-/** A property that must hold, checked on the fork before and after every attempt. */
-export type Rule = { id: string; description: string; lhs: Operand; op: "==" | "!=" | ">=" | "<=" | ">" | "<"; rhs: Operand; severity?: Severity };
 
 export type ContractStatus = {
   address: Address;
@@ -127,39 +161,6 @@ export type ScanReport = {
 
 export type DisclosureKey = { publicKey: string; secretKey: Uint8Array };
 
-export type SapperErrorCode =
-  | "invalid_address"
-  | "invalid_rules"
-  | "already_watched"
-  | "price_too_high"
-  | "no_lane"
-  | "approval_needed"
-  | "no_scan_time"
-  | "unsupported_wallet"
-  | "unstable_signature"
-  | "not_controller"
-  | "payment_refused"
-  | "already_used"
-  | "not_found"
-  | "not_ready"
-  | "wrong_key"
-  | "unavailable"
-  | "request_failed";
-
-export class SapperError extends Error {
-  constructor(
-    readonly code: SapperErrorCode,
-    message: string,
-    readonly status?: number,
-    /** With `approval_needed`: the transaction to send before paying again. */
-    readonly approve?: Approval,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "SapperError";
-  }
-}
-
 const STAGES: Record<ScanStatus, string> = {
   paid: "Payment settled, waiting for a scanner",
   queued: "Waiting for a scanner",
@@ -174,12 +175,17 @@ const STAGES: Record<ScanStatus, string> = {
 /** Micro-dollars as "$25" or "$24.999999". */
 export const dollars = (micro: bigint) => `$${(Number(micro) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
 
-/** "25" or "$2.5" in US dollars to micro-dollars, for a spending cap. */
+/** "25" or "$2.5" in US dollars to micro-dollars, for a spending cap: from one cent to MAX_PRICE_DOLLARS. */
 export function dollarUnits(amount: string) {
-  const m = /^\$?(\d+)(?:\.(\d{1,6}))?$/.exec(amount.trim());
-  if (!m) throw new SapperError("price_too_high", `A price cap must be an amount in US dollars such as 25, got "${amount}".`);
-  return BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
+  const m = /^\$?(\d+)(?:\.(\d{1,6}))?$/.exec(String(amount).trim());
+  const micro = m ? BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0")) : 0n;
+  if (micro < ONE_CENT || micro > BigInt(MAX_PRICE_DOLLARS) * 1_000_000n) {
+    throw new SapperError("invalid_max_price", `A price cap is an amount in US dollars from 0.01 to ${MAX_PRICE_DOLLARS.toLocaleString("en-US")}, such as 25, not ${shown(amount)}.`);
+  }
+  return micro;
 }
+
+const span = (ms: number) => (ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${ms / 1000} second${ms === 1000 ? "" : "s"}`);
 
 // The control proof the API words for a one-off scan. Anything else a server asks the controller to sign, the disclosure
 // message among them, is refused.
@@ -190,17 +196,52 @@ function orderId(order: string) {
   return order.toLowerCase();
 }
 
-function address(value: string): Address {
-  if (!isAddress(value, { strict: false })) throw new SapperError("invalid_address", `"${value}" is not a contract address.`);
-  return value.toLowerCase() as Address;
+// Checksummed. All-lowercase and all-uppercase are taken as written; mixed case must pass EIP-55.
+function address(value: unknown): Address {
+  if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new SapperError("invalid_address", `${shown(value)} is not a contract address.`);
+  const checksummed = getAddress(value.toLowerCase());
+  const digits = value.slice(2);
+  if (digits !== digits.toLowerCase() && digits !== digits.toUpperCase() && value !== checksummed) {
+    throw new SapperError("invalid_address", `${value} fails its EIP-55 checksum: the case of its letters does not match, so a character may be mistyped. Check it, or write it in lowercase.`);
+  }
+  return checksummed;
 }
+
+const checksummed = (v: unknown) => (typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? getAddress(v.toLowerCase()) : (v as Address));
+
+function laneOption(value: unknown): LaneKind | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string" && (LANE_KINDS as string[]).includes(value)) return value as LaneKind;
+  throw new SapperError("no_lane", `Unknown lane ${shown(value)}. Use one of ${LANE_KINDS.join(", ")}, or leave it out for the first lane Sapper offers.`);
+}
+
+function chainIdOption(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+  throw new SapperError("invalid_option", `chainId is a whole number above 0, such as 4663 for Robinhood Chain, not ${shown(value)}.`);
+}
+
+function apiUrlOption(value: unknown): string {
+  const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null;
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) throw new SapperError("invalid_option", "apiUrl is an http or https URL, such as https://api.sapperagents.com.");
+  return (value as string).replace(/\/+$/, "");
+}
+
+function maxPriceOption(value: unknown): bigint {
+  if (typeof value !== "bigint") throw new SapperError("invalid_max_price", `maxPrice is a bigint of millionths of a dollar, for example 25_000_000n for $25, not ${shown(value)}.`);
+  if (value <= 0n) throw new SapperError("invalid_max_price", "maxPrice is above 0, in millionths of a dollar: 25_000_000n is $25.");
+  if (value < ONE_CENT) throw new SapperError("invalid_max_price", `maxPrice is ${value}n, which is ${dollars(value)}: it counts millionths of a dollar, so $25 is 25_000_000n.`);
+  return value;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export type SapperClientOptions = {
   /** Default https://api.sapperagents.com */
   apiUrl?: string;
   /** Chain checked by `status` when none is given. Default: the chain Sapper settles on, read from the API. */
   chainId?: number;
-  /** Highest price this client pays for one scan, in micro-dollars, whatever the lane. Default $25. */
+  /** Highest price this client pays for one scan, in millionths of a dollar (25_000_000n is $25), whatever the lane. Default $25; at least one cent. */
   maxPrice?: bigint;
   /** The lane to pay on: base, elysium, sapr or home. Default: the first one in Sapper's offer the wallet can sign. */
   lane?: LaneKind;
@@ -232,11 +273,12 @@ export class SapperClient {
   #home?: Promise<Home>;
   #keys = new Map<string, Promise<DisclosureKey>>();
 
+  /** Throws SapperError for an option it does not take, before any request. */
   constructor(options: SapperClientOptions = {}) {
-    this.apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, "");
-    this.#chainId = options.chainId;
-    this.maxPrice = options.maxPrice ?? DEFAULT_MAX_PRICE;
-    this.lane = options.lane;
+    this.apiUrl = apiUrlOption(options.apiUrl ?? DEFAULT_API_URL);
+    this.#chainId = chainIdOption(options.chainId);
+    this.maxPrice = maxPriceOption(options.maxPrice ?? DEFAULT_MAX_PRICE);
+    this.lane = laneOption(options.lane);
     this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -247,23 +289,32 @@ export class SapperClient {
       res = await this.#fetch(`${this.apiUrl}${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
       text = await res.text();
     } catch (err) {
-      const why = err instanceof Error && err.name === "TimeoutError" ? "it did not answer within 30 seconds" : err instanceof Error ? err.message : String(err);
-      throw new SapperError("unavailable", `Sapper could not be reached at ${this.apiUrl}: ${why}`, undefined, undefined, { cause: err });
+      const why = err instanceof Error && err.name === "TimeoutError" ? "it did not answer within 30 seconds" : quiet(err);
+      throw new SapperError("unavailable", `Could not reach Sapper at ${origin(this.apiUrl)}: ${why}`, undefined, undefined, { cause: err });
     }
     let body: unknown = null;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {
-      throw new SapperError("request_failed", `Sapper answered ${res.status} with a body that is not JSON.`, res.status);
+      if (res.status === 404) throw this.#notOpen();
+      throw new SapperError("request_failed", `The answer from Sapper (HTTP ${res.status}) is not JSON.`, res.status);
     }
+    // A route the API does not have yet answers with its router's plain 404, not with a JSON error.
+    if (res.status === 404 && !isObject(body)) throw this.#notOpen();
+    if (body !== null && !isObject(body)) throw new SapperError("request_failed", `The answer from Sapper (HTTP ${res.status}) is JSON but not an object.`, res.status);
     return { status: res.status, body, headers: res.headers };
+  }
+
+  #notOpen() {
+    return new SapperError("unavailable", `This part of Sapper's API opens with the Elysium release. ${origin(this.apiUrl)} does not offer it yet.`, 404);
   }
 
   /** The chain Sapper settles on and the chains it watches, read once from the API. */
   home(): Promise<Home> {
     this.#home ??= (async () => {
       const { status, body } = await this.#request("/chains");
-      if (status !== 200 || typeof body?.settlement !== "number") throw new SapperError("unavailable", body?.error ?? `Sapper's chain list failed with HTTP ${status}.`, status);
+      if (status !== 200) throw new SapperError("unavailable", body?.error ?? `The chain list failed with HTTP ${status}.`, status);
+      if (typeof body?.settlement !== "number") throw new SapperError("request_failed", "The chain list from Sapper does not name the chain it settles on.", status);
       const chains = (body.chains ?? []) as { id: number; name: string }[];
       return { chainId: body.settlement, chain: chains.find((c) => c.id === body.settlement)?.name ?? KNOWN[body.settlement] ?? `Chain ${body.settlement}`, chains: chains.map(({ id, name }) => ({ id, name })) };
     })();
@@ -280,10 +331,10 @@ export class SapperClient {
   /** Public watch status of any contract. Free, and needs no wallet. */
   async status(contract: string, options: { chainId?: number } = {}): Promise<ContractStatus> {
     const target = address(contract);
-    const chainId = options.chainId ?? this.#chainId ?? (await this.home()).chainId;
-    const { status, body } = await this.#request(`/contracts/${chainId}/${target}`);
+    const chainId = chainIdOption(options.chainId) ?? this.#chainId ?? (await this.home()).chainId;
+    const { status, body } = await this.#request(`/contracts/${chainId}/${target.toLowerCase()}`);
     if (status !== 200) throw new SapperError(status === 404 ? "not_found" : "request_failed", body?.error ?? `Status lookup failed with HTTP ${status}.`, status);
-    return body as ContractStatus;
+    return { ...body, address: checksummed(body.address) } as ContractStatus;
   }
 
   /** What a one-off scan costs now, on each lane a local EVM wallet can pay, in Sapper's order. */
@@ -295,12 +346,38 @@ export class SapperClient {
     return this.#priced(offer);
   }
 
+  // The chain the offer's own lane must pay on: the one Sapper's chain list names, or, while the API lists none, the
+  // chain this client was given, or the one its API is known to settle on.
+  async #settlement(): Promise<{ chainId: number; chain: string; name: (id: number) => string }> {
+    try {
+      const home = await this.home();
+      return { chainId: home.chainId, chain: home.chain, name: await this.#chainName() };
+    } catch (err) {
+      if (!(err instanceof SapperError) || err.code !== "unavailable") throw err;
+    }
+    const pinned = this.#chainId ?? SETTLES_ON[this.apiUrl];
+    if (pinned === undefined) {
+      throw new SapperError("unavailable", `${origin(this.apiUrl)} does not list the chain Sapper settles on yet, so this client cannot tell which chain the offer's own lane pays on. Pass it as chainId, for example new SapperClient({ chainId: 4663 }) for Robinhood Chain. Nothing was signed.`);
+    }
+    return { chainId: pinned, chain: KNOWN[pinned] ?? `Chain ${pinned}`, name: chainName };
+  }
+
   async #priced(offer: Offer): Promise<ScanQuote> {
-    const [home, name] = [await this.home(), await this.#chainName()];
-    const lanes = offer.accepts.filter((l) => kindOf(l)).map((lane) => ({ kind: kindOf(lane)!, network: lane.network, chainId: chainIdOf(lane), label: laneText(lane, name), cost: costOf(lane), lane }));
-    if (!lanes.length) throw new SapperError("no_lane", `Sapper offers no lane a local EVM wallet can pay right now${offer.accepts.length ? " (a Solana wallet pays with a stock x402 client)" : ""}. Nothing was signed.`);
+    const { chainId, chain, name } = await this.#settlement();
+    // A lane on any chain but its own is not one this client signs for.
+    const own = (kind: LaneKind) => (kind === "home" ? chainId : LANE_CHAINS[kind]);
+    const offered = offer.accepts.flatMap((lane) => {
+      const kind = kindOf(lane);
+      return kind ? [{ kind, lane }] : [];
+    });
+    const lanes = offered.filter(({ kind, lane }) => chainIdOf(lane) === own(kind)).map(({ kind, lane }) => ({ kind, network: lane.network, chainId: chainIdOf(lane), label: laneText(lane, name), cost: costOf(lane), lane }));
+    if (!lanes.length) {
+      const elsewhere = offered.find(({ kind, lane }) => kind === "home" && chainIdOf(lane) !== chainId);
+      if (elsewhere) throw new SapperError("no_lane", `The offer asks for a payment on ${name(chainIdOf(elsewhere.lane))}, and this client pays Sapper on ${chain}. Nothing was signed.`);
+      throw new SapperError("no_lane", `No lane in Sapper's offer is one a local EVM wallet can pay right now${offer.accepts.length ? " (a Solana wallet pays with a stock x402 client)" : ""}. Nothing was signed.`);
+    }
     const usual = lanes.find((l) => l.kind !== "sapr") ?? lanes[0]!;
-    return { chainId: home.chainId, chain: home.chain, price: usual.cost, priceLabel: usual.label, lanes, offer };
+    return { chainId, chain, price: usual.cost, priceLabel: usual.label, lanes, offer };
   }
 
   /**
@@ -342,29 +419,35 @@ export class SapperClient {
 
   /**
    * Buys a one-off scan of a contract the signer controls (its owner, admin or default admin): paid on a lane of
-   * Sapper's x402 offer, or with the wallet's scan time. Refuses before signing anything if Sapper already watches
-   * the contract or the lane costs more than `maxPrice`.
+   * Sapper's x402 offer, or with the wallet's scan time. Refuses before any request if an argument is not one it
+   * takes, and before signing anything if Sapper already watches the contract or the lane costs more than `maxPrice`.
    */
   async scan(options: ScanOptions): Promise<ScanOrder> {
     const target = address(options.contract);
+    const wanted = laneOption(options.lane) ?? this.lane;
+    if (options.pay !== undefined && options.pay !== "x402" && options.pay !== "scan-time") {
+      throw new SapperError("invalid_pay", `Unknown pay ${shown(options.pay)}. Use pay: "x402" to pay on Sapper's offer, or pay: "scan-time" to pay with the wallet's scan time. Nothing was signed.`);
+    }
+    const rules = cleanRules(options.rules) ?? [];
     const { signer } = options;
     const home = await this.home();
     const name = await this.#chainName();
     const inScans = options.pay === "scan-time";
     const quote = inScans ? null : await this.quote();
-    let lane = quote ? this.#pick(quote, options.lane ?? this.lane) : null;
+    let lane = quote ? this.#pick(quote, wanted) : null;
     const current = await this.status(target, { chainId: home.chainId });
-    if (current.watched) throw new SapperError("already_watched", `Sapper already watches ${target} and scans every change, so a one-off scan is not needed. Nothing was charged.`);
+    if (current.watched) throw new SapperError("already_watched", `${target} is already watched by Sapper, which scans every change to it, so a one-off scan is not needed. Nothing was charged.`);
 
+    const lower = target.toLowerCase() as Address;
     const disclosureKey = options.disclosureKey ?? (await this.disclosureKey(signer)).publicKey;
-    const issued = await this.#request(`/scan/challenge?target=${target}&chain=${home.chainId}`);
-    if (issued.status !== 200) throw new SapperError(issued.status === 503 ? "unavailable" : "request_failed", issued.body?.error ?? `Sapper did not issue a challenge (HTTP ${issued.status}).`, issued.status);
+    const issued = await this.#request(`/scan/challenge?target=${lower}&chain=${home.chainId}`);
+    if (issued.status !== 200) throw new SapperError(issued.status === 503 ? "unavailable" : "request_failed", issued.body?.error ?? `No scan challenge was issued (HTTP ${issued.status}).`, issued.status);
     const challenge = String(issued.body.challenge);
-    if (!/^0x[0-9a-f]{64}$/.test(challenge) || issued.body.message !== challengeMessage(target, home.chainId, challenge)) {
-      throw new SapperError("request_failed", "Sapper asked for a control signature over something other than a one-off scan challenge for this contract, so nothing was signed.");
+    if (!/^0x[0-9a-f]{64}$/.test(challenge) || issued.body.message !== challengeMessage(lower, home.chainId, challenge)) {
+      throw new SapperError("request_failed", "The challenge asks for a control signature over something other than a one-off scan challenge for this contract, so nothing was signed.");
     }
-    const controlSignature = await signer.signMessage(challengeMessage(target, home.chainId, challenge));
-    const body = JSON.stringify({ target, rules: options.rules ?? [], watchTokens: options.watchTokens ?? [], disclosureKey, controller: signer.address, controlSignature, challenge });
+    const controlSignature = await signer.signMessage(challengeMessage(lower, home.chainId, challenge));
+    const body = JSON.stringify({ target: lower, rules, watchTokens: options.watchTokens ?? [], disclosureKey, controller: signer.address, controlSignature, challenge });
     const post = (headers: Record<string, string>) => this.#request("/scan", { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
 
     if (!lane) {
@@ -375,7 +458,7 @@ export class SapperClient {
 
     let offer = quote!.offer;
     let payment = await this.#pay(signer, lane.lane, offer.resource, lane.label);
-    let approved = false;
+    let approvedIn: Hex | undefined;
     let refreshed = false;
     for (;;) {
       const res = await post(paymentHeaders(payment));
@@ -386,13 +469,13 @@ export class SapperClient {
           throw new SapperError("payment_refused", (err as Error).message, 412);
         }
         const approve: Approval = { chainId: lane.chainId, to: getAddress(res.body.approve.to), data: res.body.approve.data };
-        if (!options.approve || !signer.sendTransaction || approved) {
-          const how = signer.sendTransaction && !approved ? " Or scan again with approve: true to send it from this wallet." : "";
+        if (approvedIn) throw new SapperError("approval_needed", `The Permit2 approval was sent in ${approvedIn} and Sapper does not see it yet. Nothing was charged. Scan again once it confirms.`, 412, approve);
+        if (!options.approve || !signer.sendTransaction) {
+          const how = signer.sendTransaction ? " Or scan again with approve: true to send it from this wallet." : "";
           const said = String(res.body.error ?? "This lane needs a Permit2 approval first.");
           throw new SapperError("approval_needed", `${said}${said.includes("Nothing was charged") ? "" : " Nothing was charged."} Send one transaction on ${name(approve.chainId)} from ${signer.address} to ${approve.to} with data ${approve.data}, which lets Permit2 move the exact payment, then scan again.${how}`, 412, approve);
         }
-        await signer.sendTransaction(approve);
-        approved = true;
+        approvedIn = await signer.sendTransaction(approve);
         continue;
       }
       // A $SAPR quote can expire between the offer and the payment: the door answers with a fresh offer.
@@ -409,14 +492,17 @@ export class SapperClient {
     }
   }
 
+  // The lane named, or else the first of the quote's lanes in Sapper's order. $SAPR is priced by Sapper's own quote, so
+  // it pays only when named, and only for the amount that quote names: the cap is checked against the quote.
   #pick(quote: ScanQuote, wanted?: LaneKind): PaymentLane {
-    let lane: Lane;
-    try {
-      lane = pickLane(quote.offer, wanted);
-    } catch (err) {
-      throw new SapperError("no_lane", `${(err as Error).message} Nothing was signed.`);
+    const picked = wanted ? quote.lanes.find((l) => l.kind === wanted) : quote.lanes.find((l) => l.kind !== "sapr");
+    if (!picked) {
+      if (!wanted) throw new SapperError("no_lane", "Only $SAPR is on offer right now, which pays only when you choose the sapr lane. Nothing was signed.");
+      throw new SapperError("no_lane", `The ${wanted} lane is not in Sapper's offer right now. Lanes this wallet can pay: ${quote.lanes.map((l) => l.kind).join(", ")}. Nothing was signed.`);
     }
-    const picked = quote.lanes.find((l) => l.lane === lane)!;
+    if (picked.kind === "sapr" && String((picked.lane.extra?.quote as { amount?: unknown } | undefined)?.amount) !== picked.lane.amount) {
+      throw new SapperError("quote_mismatch", "The $SAPR quote is for a different amount from the one the offer asks this wallet to sign, so its price cannot be held to this client's limit. Nothing was signed.");
+    }
     if (picked.cost > this.maxPrice) throw new SapperError("price_too_high", `A scan costs ${dollars(picked.cost)} (${picked.label}), above this client's limit of ${dollars(this.maxPrice)}. Nothing was signed.`);
     return picked;
   }
@@ -429,7 +515,7 @@ export class SapperClient {
     }
     const reason = res.body?.error ?? `HTTP ${res.status}`;
     if (res.status === 403 || (res.status === 400 && /control|controller/i.test(reason))) throw new SapperError("not_controller", `${reason} Only the contract's owner, admin or default admin can buy a scan of it. Nothing was charged.`, res.status);
-    if (res.status === 402) throw new SapperError("payment_refused", `Sapper refused the payment: ${reason}`, res.status);
+    if (res.status === 402) throw new SapperError("payment_refused", `The payment was refused: ${reason}`, res.status);
     if (res.status === 409) throw new SapperError(reason.includes("registered") ? "already_watched" : "already_used", reason, res.status);
     if (res.status === 502 || res.status === 503) throw new SapperError("unavailable", reason, res.status);
     throw new SapperError("request_failed", `The scan could not start: ${reason}`, res.status);
@@ -452,7 +538,7 @@ export class SapperClient {
       advisory: raw === "advisory",
       severity: found ? (body.finding?.severity ?? null) : null,
       reportReady: Boolean(body.disclosure),
-      target: body.target,
+      target: checksummed(body.target),
       paymentTx: body.paymentTx ?? null,
       forkBlock: body.scan?.forkBlock ?? null,
       finishedAt: body.scan?.finishedAt ?? null,
@@ -460,16 +546,23 @@ export class SapperClient {
     };
   }
 
-  /** Polls until the scan is done. Scans usually finish within minutes; the default limit is 20 minutes. */
+  /**
+   * Polls until the scan is done and any report is sealed. Scans usually finish within minutes. After `timeoutMs` (20
+   * minutes unless set) it throws SapperError("timed_out"); the scan keeps running, and calling this again keeps waiting.
+   */
   async waitForResult(order: string, options: { timeoutMs?: number; intervalMs?: number; onUpdate?: (r: ScanResult) => void } = {}): Promise<ScanResult> {
-    const deadline = Date.now() + (options.timeoutMs ?? 20 * 60_000);
+    const timeoutMs = options.timeoutMs ?? 20 * 60_000;
+    const deadline = Date.now() + timeoutMs;
     let last = "";
     for (;;) {
       const r = await this.scanResult(order);
       if (r.status !== last) options.onUpdate?.(r);
       last = r.status;
       if (r.done && (r.reportReady || !r.found)) return r;
-      if (Date.now() > deadline) return r;
+      if (Date.now() > deadline) {
+        const now = r.done ? "its report is still being sealed" : `${r.stage[0]!.toLowerCase()}${r.stage.slice(1)}`;
+        throw new SapperError("timed_out", `Scan ${r.order} is not done after ${span(timeoutMs)}: ${now}. It keeps running. Call waitForResult("${r.order}") to keep waiting, or scanResult("${r.order}") to check it once.`);
+      }
       await new Promise((resolve) => setTimeout(resolve, options.intervalMs ?? 5000));
     }
   }

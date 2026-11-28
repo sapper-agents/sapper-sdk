@@ -1,4 +1,5 @@
-import { SapperError, type ContractStatus, type Rule, type ScanOrder, type ScanResult } from "./client.js";
+import type { ContractStatus, ScanOrder, ScanResult } from "./client.js";
+import { quiet, SapperError } from "./errors.js";
 
 // One wording for every framework. A model reads these to decide what to call, so the control requirement is
 // stated where the decision is made.
@@ -42,50 +43,13 @@ export function resultText(r: ScanResult) {
   return `Order ${r.order}: ${r.stage} for ${r.target}. This does not prove the contract is free of bugs.`;
 }
 
-/** Turns a failure into text a model can act on; anything unexpected is rethrown. */
+/** Turns any failure into one line a model can act on, starting "Sapper: ". It never throws and never quotes a URL. */
 export function errorText(err: unknown) {
-  if (err instanceof SapperError) return `Sapper: ${err.message}`;
-  throw err;
+  const said = err instanceof SapperError ? err.message : `The request stopped on an unexpected error: ${quiet(err)}`;
+  return `Sapper: ${said.replace(/^Sapper:\s*/, "")}`;
 }
 
 /** What a tool returns to the model: a plain summary plus the structured fields. Never carries finding detail. */
 export const statusOutput = (s: ContractStatus) => ({ summary: statusText(s), ...s });
 export const orderOutput = (o: ScanOrder) => ({ summary: orderText(o), ...o });
 export const resultOutput = (r: ScanResult) => ({ summary: resultText(r), order: r.order, status: r.status, done: r.done, found: r.found, advisory: r.advisory, severity: r.severity, reportReady: r.reportReady, target: r.target, paymentTx: r.paymentTx });
-
-/**
- * The largest rules a model may pass, from the operator kit's rule schema and the 32 rules a scan takes. cleanRules
- * applies them for every framework; AgentKit's schema also shows them to the model, string lengths as patterns.
- */
-export const RULE_LIMITS = {
-  rules: 32,
-  args: 16,
-  id: /^[a-z0-9][a-z0-9-]{1,63}$/,
-  description: /^.{4,240}$/,
-  target: /^0x[0-9a-fA-F]{40}$/,
-  fn: /^.{10,256}$/,
-  arg: /^.{0,256}$/,
-  value: /^-?\d{1,78}$/,
-};
-
-type NullableRule = Omit<Rule, "severity" | "lhs" | "rhs"> & { lhs: NullableOperand; rhs: NullableOperand; severity?: Rule["severity"] | null };
-type NullableOperand = { call: { target: string; fn: string; args?: string[] | null } } | { const: string };
-
-function checkRule(r: NullableRule, n: number) {
-  const L = RULE_LIMITS;
-  const fits = (re: RegExp, v: unknown) => typeof v === "string" && re.test(v);
-  const operand = (o: NullableOperand) =>
-    "call" in o ? fits(L.target, o.call?.target) && fits(L.fn, o.call.fn) && (o.call.args ?? []).length <= L.args && (o.call.args ?? []).every((a) => fits(L.arg, a)) : fits(L.value, o?.const);
-  if (!fits(L.id, r.id) || !fits(L.description, r.description) || !operand(r.lhs) || !operand(r.rhs)) {
-    throw new SapperError("invalid_rules", `Rule ${n} is outside what a scan takes: a lowercase id of 2 to 64 characters, a description of 4 to 240, a contract address, a function of at most 256 characters with up to ${L.args} arguments, and whole-number constants. Nothing was signed.`);
-  }
-}
-
-/** Strict tool schemas send null for left-out fields; the API wants them absent. Rules past the limits are refused. */
-export function cleanRules(rules: NullableRule[] | null | undefined): Rule[] | undefined {
-  if (!rules?.length) return undefined;
-  if (rules.length > RULE_LIMITS.rules) throw new SapperError("invalid_rules", `A scan takes at most ${RULE_LIMITS.rules} rules, and ${rules.length} were given. Nothing was signed.`);
-  rules.forEach((r, i) => checkRule(r, i + 1));
-  const operand = (o: NullableOperand): Rule["lhs"] => ("call" in o ? { call: { target: o.call.target, fn: o.call.fn, args: o.call.args ?? [] } } : { const: o.const });
-  return rules.map(({ severity, lhs, rhs, ...r }) => ({ ...r, lhs: operand(lhs), rhs: operand(rhs), ...(severity ? { severity } : {}) }));
-}

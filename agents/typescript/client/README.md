@@ -4,10 +4,22 @@ Check a smart contract with Sapper before your agent touches it, and buy a one-o
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts, and bounties settle on the chain Sapper settles on. This package is the TypeScript client, with ready-made tools for the OpenAI Agents SDK. Framework packages build on it: [`@sapper-agents/agentkit`](https://www.npmjs.com/package/@sapper-agents/agentkit) for Coinbase AgentKit and [`@sapper-agents/plugin-sapper`](https://www.npmjs.com/package/@sapper-agents/plugin-sapper) for ElizaOS.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. The package is not on npm yet.
+**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today: `quote()` works now, and a route that is not open yet fails with `SapperError("unavailable")` saying it opens with the Elysium release.
+
+## Install from a clone
+
+The package is not on npm yet. Pack it from this repository with Node 20 or later:
 
 ```sh
-npm install @sapper-agents/client
+git clone https://github.com/sapper-agents/sapper-sdk.git
+cd sapper-sdk/agents/typescript && npm ci
+cd client && npm pack    # builds dist/ and writes sapper-agents-client-0.1.0.tgz
+```
+
+Then, in your project:
+
+```sh
+npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz
 ```
 
 ## Check a contract
@@ -34,7 +46,7 @@ const sapper = new SapperClient();
 const signer = signerFromAccount(privateKeyToAccount(KEY));
 
 const { order, paid } = await sapper.scan({ contract: "0xYourContract", signer });
-const result = await sapper.waitForResult(order);   // { found, severity, reportReady, ... }
+const result = await sapper.waitForResult(order);   // { found, severity, reportReady, ... }; SapperError("timed_out") after 20 minutes
 if (result.found) {
   const report = await sapper.openReport(order, signer);   // reproduction, measured impact, suggested patch
 }
@@ -53,7 +65,7 @@ A Permit2 lane needs one approval of the token to Permit2 the first time. `scan`
 
 `pay: "scan-time"` pays with the scan time your wallet's $SAPR has built up instead of a transfer. Solana lanes are left to a stock x402 client with a Solana wallet.
 
-Before signing anything, `scan` refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most. A wallet that does not control the contract is refused before payment settles. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
+Before any request, `scan` refuses an argument it does not take: an address whose mixed case fails its EIP-55 checksum, an unknown `lane` or `pay`, or rules outside what a scan takes. Before signing anything, it refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most. A wallet that does not control the contract is refused before payment settles. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
 
 The report is sealed to a key derived from your wallet's signature, the same key the Sapper console and `@sapper-agents/mcp` use. Only that wallet opens it. `scanResult` returns found or not found and the severity; finding details never appear outside the sealed report.
 
@@ -78,13 +90,13 @@ Needs `@openai/agents` and `zod` 4. Without a signer the agent gets the free too
 
 | Option | Default | |
 | --- | --- | --- |
-| `apiUrl` | `https://api.sapperagents.com` | |
-| `chainId` | the chain Sapper settles on, read from the API | Chain checked by `status` when none is given |
-| `maxPrice` | `25_000_000n` | Highest price paid for one scan, in micro-dollars, whatever the lane |
+| `apiUrl` | `https://api.sapperagents.com` | An http or https URL |
+| `chainId` | the chain Sapper settles on, read from the API | Chain checked by `status` when none is given. While the API does not list its chains, also the chain a quote's own lane must pay on; on Sapper's API that is Robinhood Chain, 4663 |
+| `maxPrice` | `25_000_000n` | Highest price paid for one scan, whatever the lane, as a bigint in millionths of a dollar: `25_000_000n` is $25. At least `10_000n`, one cent |
 | `lane` | the first lane the wallet can sign, other than `sapr` | `base`, `elysium`, `sapr` or `home` |
 | `fetch` | `globalThis.fetch` | |
 
-Errors are `SapperError` with a stable `code` (`already_watched`, `not_controller`, `price_too_high`, `approval_needed`, `no_lane`, `no_scan_time`, `payment_refused`, `unsupported_wallet`, `wrong_key`, ...) and a message written for people and models.
+The constructor throws `SapperError` for an option it does not take. Errors are `SapperError` with a stable `code` (`already_watched`, `not_controller`, `price_too_high`, `approval_needed`, `no_lane`, `no_scan_time`, `payment_refused`, `unsupported_wallet`, `wrong_key`, `invalid_rules`, `timed_out`, `unavailable`, ...) and a message written for people and models. Messages show the API by its scheme, host and port, and never quote an RPC URL.
 
 ## Limits
 
