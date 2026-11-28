@@ -6,6 +6,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import type { HardhatRuntimeEnvironment } from "hardhat/types/hre";
 import { verifyMessage } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { DISCLOSURE_MESSAGE } from "../src/action/disclosure.js";
 import { preflightMessage } from "../src/action/pay.js";
 import { fixtureHre } from "./helpers.js";
 
@@ -37,7 +38,7 @@ const elysiumOffer = (sapr: { amount: string; charged: string }) => ({
 // Stands in for Sapper's API. The status it returns also carries fields a public summary never has, to
 // prove the plugin prints none of them. `home: "elysium"` answers with the Elysium offer; `approve` refuses the
 // first Permit2 payment with the 412 a missing approval gets.
-function api(result: Summary, opts: { refuse?: [number, string]; price?: string; home?: "elysium"; sapr?: { amount: string; charged: string }; approve?: boolean | string } = {}) {
+function api(result: Summary, opts: { refuse?: [number, string]; price?: string; home?: "elysium"; sapr?: { amount: string; charged: string }; approve?: boolean | string; disclosure?: Response } = {}) {
   const calls: Call[] = [];
   let approvals = opts.approve ? 1 : 0;
   const homeId = opts.home === "elysium" ? 99901 : 4663;
@@ -47,7 +48,7 @@ function api(result: Summary, opts: { refuse?: [number, string]; price?: string;
     const headers = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
     const call = { method: init.method ?? "GET", path: u.pathname, headers, body: init.body ? JSON.parse(String(init.body)) : null };
     calls.push(call);
-    if (call.path === "/disclosure/message") return Response.json({ message: "Sapper disclosure key" });
+    if (call.path === "/disclosure/message") return opts.disclosure?.clone() ?? Response.json({ message: DISCLOSURE_MESSAGE });
     if (call.path === "/chains") return Response.json({ settlement: homeId, chains: [{ id: homeId, name: homeName, settlement: true }] });
     if (call.path === "/preflight/challenge") return Response.json({ challenge: "c-1", payer: u.searchParams.get("payer"), chainId: homeId, expiresAt: "2026-11-28T12:00:00Z", scans: 1 });
     if (call.path === "/preflight" && opts.refuse) return Response.json({ error: opts.refuse[1] }, { status: opts.refuse[0] });
@@ -242,6 +243,20 @@ describe("npx hardhat sapper", () => {
       assert.equal((await run({ approvePermit2 }, stub)).success, false);
       assert.match(printed(), /Not started\. Sapper asked this wallet to send a transaction other than the Permit2 approval of exactly this payment, so nothing was sent\./);
       assert.ok(!printed().includes(unlimited.slice(10)));
+    }
+  });
+
+  it("seals to the console's disclosure key, and stops when Sapper's disclosure message differs", async () => {
+    process.env.SAPPER_PAYER_KEY = KEY;
+    for (const [disclosure, said] of [
+      [new Response("upstream timed out", { status: 503 }), /Not started\. Sapper did not return its disclosure message \(HTTP 503\)\. Nothing was charged\./],
+      [Response.json({ message: "Sign this to continue" }), /Not started\. Sapper's disclosure message is not the one the Sapper console signs/],
+    ] as const) {
+      lines = [];
+      const stub = api({ status: "passed", findings: {} }, { disclosure });
+      assert.equal((await run({}, stub)).success, false);
+      assert.match(printed(), said);
+      assert.equal(stub.calls.filter((c) => c.method === "POST").length, 0);
     }
   });
 

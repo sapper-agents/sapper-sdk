@@ -1,6 +1,6 @@
 import { createPublicClient, createWalletClient, defineChain, getAddress, http, keccak256, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { sealedBoxPublicKey } from "./disclosure";
+import { DISCLOSURE_MESSAGE, sealedBoxPublicKey } from "./disclosure";
 import { chainIdOf, checkApproval, costOf, laneText, paymentHeaders, pickLane, preflightMessage, readOffer, signPayment, type Lane, type LaneKind } from "./pay";
 import { FINISHED, type Preflight } from "./render";
 
@@ -70,8 +70,11 @@ export class Sapper {
   // A payer opens its report in the console by signing in with the paying wallet, so by default the
   // report is sealed to the key that wallet's signature derives.
   async payerKey(paymentKey: Hex) {
-    const { body } = await this.send("/disclosure/message");
-    const signature = await privateKeyToAccount(paymentKey).signMessage({ message: String(body.message) });
+    const { res, body } = await this.send("/disclosure/message");
+    if (body.message !== DISCLOSURE_MESSAGE) {
+      throw new Refused(res.ok ? "Sapper's disclosure message is not the one the Sapper console signs, so a report sealed with it might not open there. Nothing was charged." : `Sapper did not return its disclosure message (HTTP ${res.status}). Nothing was charged.`, res.ok ? 502 : res.status);
+    }
+    const signature = await privateKeyToAccount(paymentKey).signMessage({ message: DISCLOSURE_MESSAGE });
     return sealedBoxPublicKey(Buffer.from(keccak256(signature).slice(2), "hex"));
   }
 
