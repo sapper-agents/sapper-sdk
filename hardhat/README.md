@@ -2,7 +2,7 @@
 
 `npx hardhat sapper` attacks the contracts in your Hardhat project before you deploy them.
 
-The plugin builds your project and sends the compiled contracts to Sapper. Sapper deploys them from a fresh account on a private fork of its home chain (or another chain it watches, with `chainId`), and its Breaker tries to break the rules you declare or move value to an outside account. Anything it finds is replayed independently before you hear about it.
+The plugin builds your project and sends the compiled contracts to Sapper. Sapper deploys them from a fresh account on a private fork of its home chain (or another chain it watches, with `chainId`), and its Breaker tries to break the rules you declare or move value to an outside account. A staked Checker replays anything it finds from scratch on a fresh fork before you hear about it.
 
 Your terminal shows the outcome and how many confirmed findings there are at each severity, with a link to the run. The details never print: the report is sealed to your disclosure key and opens in the [Sapper console](https://sapperagents.com/dashboard).
 
@@ -79,7 +79,7 @@ Attacking RewardsVault against your 2 rules.
   Medium    0
   Low       0
 
-An independent replay confirmed what it found.
+A staked Checker replayed each finding from scratch on a fresh fork.
 The report is sealed to your disclosure key. Open it in the Sapper console:
   https://sapperagents.com/dashboard#ci/6b848222-...
 
@@ -128,7 +128,7 @@ Contracts are built with the `production` build profile, the one Hardhat Ignitio
 | `maxPrice` | `--max-price` | `25` | Most a run may cost when paying per run, in US dollars above 0 and at most 1,000, whichever lane pays. |
 | `payWith` | `--pay-with` | `budget` with a token, `x402` with a key | `scan-time` pays from the scan time of the workspace (token) or the wallet (key). |
 | `lane` | `--lane` | first one offered, other than `sapr` | The lane a payer key pays on: `base`, `elysium`, `sapr` or `home`. |
-| `approvePermit2` | `--approve-permit-2` | `false` | Send the one Permit2 approval a lane on Elysium needs, then pay. `--approve-permit2` works too. |
+| `approvePermit2` | `--approve-permit-2` | `false` | Send the Permit2 approval a run on Elysium needs, then pay. `--approve-permit2` works too. |
 | `rpcUrl` | | `SAPPER_RPC_URL`, else the chain's public RPC | Endpoint for that approval. |
 | `chainId` | `--chain-id` | Sapper's home chain | The chain to deploy onto. |
 | `token` | | `SAPPER_CI_TOKEN` | CI token from the console. Set this or `payerKey`, not both. |
@@ -157,12 +157,16 @@ Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed b
 
 | Lane | Pays with | Signed as |
 |---|---|---|
-| `elysium` | USDC on Elysium | a Permit2 transfer; the wallet approves Permit2 once for USDC |
-| `sapr` | $SAPR on Elysium, at the quoted discount | a Permit2 transfer; the wallet approves Permit2 once for $SAPR |
+| `elysium` | USDC on Elysium | a Permit2 transfer, after an approval of Permit2 for the run's USDC |
+| `sapr` | $SAPR on Elysium, at the quoted discount | a Permit2 transfer, after an approval of Permit2 for the run's $SAPR |
 | `base` | USDC on Base | a transfer authorization |
 | `home` | the home chain's own lane, where its dollar token takes transfer authorizations | a transfer authorization |
 
-The payment settles only after your contracts deploy on the fork, and a signed payment is valid for 15 minutes at most. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit-2` sends it for you, on the lane's chain, and no message repeats the RPC URL. The plugin accepts only an approval of Permit2 for exactly the run's price. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
+The payment settles only after your contracts deploy on the fork, and a signed payment is valid for 15 minutes at most.
+
+A Permit2 lane needs an approval of Permit2 for exactly the run's amount of the token, and the payment uses it up. Without one, the task stops before anything is charged and prints the approval to send from the paying wallet; `--approve-permit-2` sends it for you, on the lane's chain, and no message repeats the RPC URL. The plugin never prints or sends any other approval.
+
+The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
 
 ## Paying with scan time
 

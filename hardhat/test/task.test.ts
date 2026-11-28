@@ -26,7 +26,7 @@ const PROXY = "0x402085c248EeA27D92E8b30b2C58ed07f9E20001";
 type Call = { method: string; path: string; headers: Record<string, string>; body: any };
 type Summary = { status: string; findings: Record<string, number> };
 
-// The door's v2 offer with Elysium as home: USDC on Elysium, then $SAPR at its quote, both over Permit2.
+// Sapper's v2 offer with Elysium as home: USDC on Elysium, then $SAPR at its quote, both over Permit2.
 const elysiumOffer = (sapr: { amount: string; charged: string }) => ({
   x402Version: 2,
   resource: { url: "https://api.sapperagents.com/preflight", description: "Sapper pull request check", mimeType: "application/json" },

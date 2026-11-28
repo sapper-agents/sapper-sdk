@@ -94,7 +94,7 @@ export async function preflight(body: { contracts: { name: string }[]; rules: un
     const width = Math.max(...SEVERITIES.map((s) => s.length));
     for (const s of SEVERITIES) say(`  ${s.padEnd(width)}  ${p.findings[s] ? paint("bold", String(p.findings[s])) : paint("dim", "0")}`);
     say();
-    say("An independent replay confirmed what it found.");
+    say("A staked Checker replayed each finding from scratch on a fresh fork.");
     say("The report is sealed to your disclosure key. Open it in the Sapper console:");
   } else if (p.status === "passed") {
     say(paint(["bold", "green"], v.title));

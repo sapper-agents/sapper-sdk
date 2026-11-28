@@ -41,7 +41,7 @@ const plugin: HardhatPlugin = definePlugin({
       })
       .addOption({
         name: "lane",
-        description: "The lane a payer key pays on: base, elysium, sapr or home (default: the first one offered)",
+        description: "The lane a payer key pays on: base, elysium, sapr or home (default: the first one offered, other than sapr)",
         type: ArgumentType.STRING_WITHOUT_DEFAULT,
         defaultValue: undefined,
       })
