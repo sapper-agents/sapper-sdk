@@ -1,11 +1,11 @@
 import { keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, identityAbi, operatorsAbi, potAbi, SEVERITY_NAME } from "./abi";
 import { claimMessage, replayInputs, seal, type Api } from "./api";
-import { archiveFor, connect } from "./chain";
-import { bundle as bundleSchema, bundleHash, fork, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
+import { connect, explain, forkFor, tokens } from "./chain";
+import { bundle as bundleSchema, bundleHash, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
 
 // `gate` is Sapper's settlement gate, for a chain this kit has no record of.
-const text = (err: unknown) => (err instanceof Error ? ((err as { shortMessage?: string }).shortMessage ?? err.message) : String(err));
+const text = explain;
 
 export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; gate?: Address; log?: (line: string) => void };
 
@@ -30,12 +30,27 @@ export async function breaker(opts: BreakerOptions) {
     return parseEventLogs({ abi: identityAbi, logs: receipt.logs, eventName: "Transfer" })[0]!.args.tokenId;
   }
 
-  async function register(agentId: bigint, amount = BigInt(net.minStake)) {
-    await session.approve(stakeToken.address, registry, amount);
-    return session.send(registry, operatorsAbi, "register", [agentId, amount]);
+  const minStake = () => pub.readContract({ address: registry, abi: operatorsAbi, functionName: "minStake" });
+
+  // The stake goes in only when the key holds it and it reaches the registry's minimum. The registry is approved for
+  // exactly this amount.
+  async function checkStake(amount: bigint, staked: bigint) {
+    const [held, min] = await Promise.all([session.balance(stakeToken.address), minStake()]);
+    if (amount <= 0n) throw new Error("The stake must be above 0.");
+    if (held < amount) throw new Error(`Insufficient balance: this key holds ${tokens(held, stakeToken)}, and the stake is ${tokens(amount, stakeToken)}.`);
+    if (staked + amount < min) throw new Error(`${tokens(staked + amount, stakeToken)} is below the minimum stake of ${tokens(min, stakeToken)}.`);
+  }
+
+  // `amount` defaults to the registry's minimum stake, read from the chain.
+  async function register(agentId: bigint, amount?: bigint) {
+    const stake = amount ?? (await minStake());
+    await checkStake(stake, 0n);
+    await session.approve(stakeToken.address, registry, stake);
+    return session.send(registry, operatorsAbi, "register", [agentId, stake]);
   }
 
   async function addStake(amount: bigint) {
+    await checkStake(amount, (await record()).stake);
     await session.approve(stakeToken.address, registry, amount);
     return session.send(registry, operatorsAbi, "addStake", [amount]);
   }
@@ -47,7 +62,7 @@ export async function breaker(opts: BreakerOptions) {
     const listed = (await opts.api.scopes()).find((s) => s.target.toLowerCase() === b.target && s.chainId === b.chainId);
     if (!listed) throw new Error(`${b.target} on chain ${b.chainId} is not open to the operator network.`);
     const { rules, watchTokens } = replayInputs.parse(listed);
-    const lab = await fork({ upstream: archiveFor(opts, b.chainId), block: b.forkBlock, chainId: b.chainId });
+    const lab = await forkFor(opts, b);
     try {
       const m = await replay(lab, b, rules, watchTokens);
       return { confirmed: m.confirmed, reason: m.reason, ...rate(b, m, rules, net.prices), measurement: m };
@@ -143,5 +158,5 @@ export async function breaker(opts: BreakerOptions) {
   const requestUnregister = () => session.send(registry, operatorsAbi, "requestUnregister");
   const unregister = () => session.send(registry, operatorsAbi, "unregister");
 
-  return { address: me as Address, network: net, contracts, record, createAgent, register, addStake, preflight, claim, draw, track, close, withdraw, requestUnregister, unregister };
+  return { address: me as Address, network: net, contracts, bountyToken: session.bountyToken, record, createAgent, register, addStake, preflight, claim, draw, track, close, withdraw, requestUnregister, unregister };
 }

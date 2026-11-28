@@ -56,6 +56,8 @@ export class ApiError extends Error {
 }
 
 export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch = fetch) {
+  // Scheme and host only in messages: a URL can carry credentials.
+  const at = URL.canParse(base) ? new URL(base).origin : base;
   const call = async <T>(path: string, body?: unknown): Promise<T> => {
     const init: RequestInit = { signal: AbortSignal.timeout(30_000), ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) };
     let res: Response;
@@ -65,15 +67,19 @@ export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch 
       text = await res.text();
     } catch (err) {
       const timedOut = err instanceof Error && err.name === "TimeoutError";
-      throw new ApiError(0, `Sapper's API at ${base} ${timedOut ? "did not answer within 30 seconds" : `could not be reached: ${err instanceof Error ? err.message : String(err)}`}`, { cause: err });
+      throw new ApiError(0, `Sapper's API at ${at} ${timedOut ? "did not answer within 30 seconds" : `could not be reached: ${err instanceof Error ? err.message : String(err)}`}`, { cause: err });
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
-      throw new ApiError(res.status, `Sapper's API answered ${res.status} without JSON`);
+      parsed = undefined;
     }
-    if (!res.ok) throw new ApiError(res.status, (parsed as { error?: string }).error ?? `Sapper's API answered ${res.status}`);
+    // A route the API does not have yet answers with its router's plain 404.
+    const object = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+    if (res.status === 404 && !object) throw new ApiError(404, `The operator network opens with Sapper's Elysium release. ${at} does not offer it yet.`);
+    if (parsed === undefined) throw new ApiError(res.status, `Sapper's API at ${at} answered ${res.status} without JSON`);
+    if (!res.ok) throw new ApiError(res.status, (parsed as { error?: string }).error ?? `Sapper's API at ${at} answered ${res.status}`);
     return parsed as T;
   };
   return {

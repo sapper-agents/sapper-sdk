@@ -1,5 +1,44 @@
 import { parseAbi } from "viem";
 
+// The custom errors of the settlement gate, the Checker network, the operator registry, the bounty pot and the ERC-20
+// stake token, from the compiled contracts in contracts/out, so a revert reads as its name. A test checks they match.
+export const ERRORS = [
+  "error AlreadyCommitted()", "error AlreadyFinalized()", "error AlreadyRegistered()", "error AlreadyRevealed()",
+  "error AssignedToOpenRound(uint32 openRounds)", "error BadConfig()", "error BadExpiry()",
+  "error BadRoundSize(uint8 n)", "error BadSplit()", "error BadStatus(bytes32 findingId, uint8 status)",
+  "error BadTier(uint8 tier)", "error BelowMinimumStake(uint256 stake, uint256 minimum)",
+  "error BondExists(bytes32 findingId, address operator)", "error BondNotPosted(bytes32 findingId)",
+  "error BondNotRefunded(bytes32 findingId)", "error CannotRaiseSeverity()", "error ClaimNotOpen(bytes32 findingId)",
+  "error ClaimStillOpen(bytes32 findingId)", "error ClaimsArePaused()", "error CommitClosed()",
+  "error CommitmentMismatch()", "error CooldownActive(uint64 unlockAt)", "error DrawNotReady(uint64 seedBlock)",
+  "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
+  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  "error ERC20InvalidApprover(address approver)", "error ERC20InvalidReceiver(address receiver)",
+  "error ERC20InvalidSender(address sender)", "error ERC20InvalidSpender(address spender)",
+  "error EmptyCommitment()", "error ExceedsFreeStake(uint256 free, uint256 requested)",
+  "error FindingExists(bytes32 findingId)", "error GateAlreadySet()",
+  "error InsufficientBondCredit(uint256 credit, uint256 requested)",
+  "error InsufficientEarnings(uint256 earned, uint256 requested)",
+  "error InsufficientUnlocked(uint256 unlocked, uint256 requested)", "error LockExists(bytes32 findingId)",
+  "error LockExpired(bytes32 findingId)", "error NoBond(bytes32 findingId, address operator)", "error NoEvidence()",
+  "error NoRound(bytes32 findingId)", "error NoVote(bytes32 findingId)", "error NotAgentOwner(uint256 agentId)",
+  "error NotAssigned()", "error NotCheckerNet()", "error NotClient()", "error NotCommitted()",
+  "error NotEnoughCheckers(uint256 eligible, uint256 needed)", "error NotEscalated(bytes32 findingId)",
+  "error NotExpired(bytes32 findingId)", "error NotGate()", "error NotGuardian()",
+  "error NotInScope(address target, uint64 chainId)", "error NotKeeper()", "error NotLocked(bytes32 findingId)",
+  "error NotOpen(address target, uint64 chainId)", "error NotPot()", "error NotRegistered()", "error NotResolver()",
+  "error NotSettleable(bytes32 findingId)", "error NotUnregistering()", "error NothingPending()",
+  "error NothingToDispute()", "error NothingToDraw(bytes32 findingId)", "error OpenClaims(uint32 openClaims)",
+  "error OwnableInvalidOwner(address owner)", "error OwnableUnauthorizedAccount(address account)",
+  "error ReentrancyGuardReentrantCall()", "error Removed()", "error ResolverWindowClosed(uint64 resolverDeadline)",
+  "error RevealClosed()", "error RevealNotOpen()", "error ReviewClosed(uint64 reviewEndsAt)",
+  "error RoundExists(bytes32 findingId)", "error RoundStillOpen()",
+  "error SafeCastOverflowedUintDowncast(uint8 bits, uint256 value)", "error SafeERC20FailedOperation(address token)",
+  "error StringsInsufficientHexLength(uint256 value, uint256 length)", "error TooManyOpenClaims(uint32 openClaims)",
+  "error Unregistering(uint64 unlockAt)", "error VoteExists(bytes32 findingId)", "error VoteStillOpen()",
+  "error ZeroAddress()", "error ZeroAmount()", "error ZeroFinding()", "error ZeroRootCause()",
+] as const;
+
 export const gateAbi = parseAbi([
   "struct Finding { address target; uint64 chainId; address client; uint64 forkBlock; address breakerOperator; uint8 status; uint8 severity; uint64 reviewEndsAt; uint256 agentId; bytes32 bundleHash; bytes32 resultHash; bytes32 rootCauseHash; address[] workers; uint16[] workerBps; }",
   "struct Dispute { uint8 proposedSeverity; uint8 stage; uint64 resolverDeadline; bytes32 duplicateOf; bytes32 evidenceHash; }",
@@ -16,6 +55,7 @@ export const gateAbi = parseAbi([
   "function pot() view returns (address)",
   "function bondCredit(address operator) view returns (uint256)",
   "function withdrawBondCredit(uint256 amount)",
+  ...ERRORS,
 ]);
 
 export const GATE_STATUS = ["none", "claimed", "confirmed", "review", "disputed", "settled", "rejected", "expired"] as const;
@@ -44,6 +84,8 @@ export const checkerNetAbi = parseAbi([
   "function reveal(bytes32 findingId, bool passed, bytes32 resultHash, bytes32 salt)",
   "function commitVote(bytes32 findingId, bytes32 commitment)",
   "function revealVote(bytes32 findingId, uint8 ruling, uint8 severity, bytes32 salt)",
+  "function minStake() view returns (uint256)",
+  ...ERRORS,
 ]);
 
 export const operatorsAbi = parseAbi([
@@ -61,11 +103,15 @@ export const operatorsAbi = parseAbi([
   "function findingIdOf(address operator, bytes32 bundleHash) view returns (bytes32)",
   "function isOpen(address target, uint64 chainId) view returns (bool)",
   "function identity() view returns (address)",
+  "function minStake() view returns (uint256)",
+  ...ERRORS,
 ]);
 
 export const potAbi = parseAbi([
   "function earningsOf(address payee) view returns (uint256)",
   "function withdrawEarnings(uint256 amount)",
+  "function token() view returns (address)",
+  ...ERRORS,
 ]);
 
 export const identityAbi = parseAbi([

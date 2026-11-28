@@ -5,7 +5,8 @@ import { createPublicClient, createTestClient, createWalletClient, encodeFunctio
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { boxKeypair, seal, type Api, type Network, type ReplayPackage } from "../src/api";
-import { GATES, sapperOn } from "../src/chain";
+import { ERRORS } from "../src/abi";
+import { connect, explain, forkFor, GATES, sapperOn } from "../src/chain";
 import { breaker } from "../src/breaker";
 import { checker } from "../src/checker";
 import { ballot, bundleHash, commitmentOf, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
@@ -302,7 +303,7 @@ test("no bundle on file, or one that is not the claimed one, is voted as a faile
   for (const id of [unfiled, swapped, garbled]) expect(await voteOf(id)).toMatchObject({ revealed: true, passed: false, resultHash: UNAVAILABLE });
 }, 120_000);
 
-test("a missed window is reported and never revealed late", async () => {
+test("a round the runner never had a salt for says so once, and is never revealed late", async () => {
   const lines: string[] = [];
   const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: (l) => lines.push(l) });
   const bundle = await drain(parseEther("2"));
@@ -310,9 +311,63 @@ test("a missed window is reported and never revealed late", async () => {
   packages.set(findingId, { bundle, rules: [], watchTokens: [], prices: net.prices });
   await warp(6 * 60);
   await runner.tick();
+  await runner.tick();
   expect((await voteOf(findingId)).commitment).toBe(`0x${"00".repeat(32)}`);
-  expect(lines.join("\n")).toContain(`missed the commit window for ${findingId}`);
+  expect(lines.filter((l) => l.includes(findingId))).toEqual([`no salt on file for round ${findingId}`]);
 }, 60_000);
+
+test("only a round this runner committed, or tried to, is reported missed", async () => {
+  const lines: string[] = [];
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: (l) => lines.push(l) });
+  // Without gas the commit fails after its salt is on file, and the window closes before it lands.
+  const failing = await claim(await drain(parseEther("0.5")));
+  packages.set(failing, null);
+  const gas = await pub.getBalance({ address: address(ME) });
+  await test_.setBalance({ address: address(ME), value: 0n });
+  await runner.tick();
+  await test_.setBalance({ address: address(ME), value: gas });
+  expect(runner.entries().find((e) => e.findingId === failing)!.salt).toBeDefined();
+  await warp(6 * 60);
+  await runner.tick();
+  expect(lines).toContain(`missed the commit window for ${failing}: this costs stake`);
+
+  const committed = await claim(await drain(parseEther("0.6")));
+  packages.set(committed, null);
+  await runner.tick();
+  expect((await voteOf(committed)).commitment).not.toBe(`0x${"00".repeat(32)}`);
+  await warp(40 * 60);
+  await runner.tick();
+  expect(lines).toContain(`missed the reveal window for ${committed}: this costs stake`);
+  expect(lines.filter((l) => l.includes("no salt on file") && (l.includes(failing) || l.includes(committed)))).toEqual([]);
+}, 120_000);
+
+test("a commit made with a salt that is not on file is named once and never retried", async () => {
+  const findingId = await claim(await drain(parseEther("0.7")));
+  packages.set(findingId, null);
+  const ours = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: quiet });
+  await ours.tick();
+  const committed = (await voteOf(findingId)).commitment;
+  expect(committed).not.toBe(`0x${"00".repeat(32)}`);
+
+  // The same key with another state file finds the commit on chain before it sends one of its own.
+  const lines: string[] = [];
+  const other = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: (l) => lines.push(l) });
+  const nonce = await pub.getTransactionCount({ address: address(ME) });
+  await other.tick();
+  await other.tick();
+  expect(await pub.getTransactionCount({ address: address(ME) })).toBe(nonce);
+  expect(lines.filter((l) => l.includes(findingId))).toEqual([`the salt for this key's commit on ${findingId} is not on file, so this runner cannot reveal it. Another runner with this key made it.`]);
+
+  // After a restart that lost only the commitment, the salt on file still matches the chain: no alarm, and it reveals.
+  const restartedLines: string[] = [];
+  const own = ours.entries().find((e) => e.findingId === findingId)!;
+  const state = stateFile();
+  await Bun.write(state, JSON.stringify({ checker: address(ME), block: null, entries: { [`round:${findingId}`]: { ...own, commitment: undefined } } }));
+  const restarted = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: (l) => restartedLines.push(l) });
+  await warp(6 * 60);
+  await restarted.tick();
+  expect(restartedLines.filter((l) => l.includes(findingId))).toEqual([`revealed ${findingId}`]);
+}, 120_000);
 
 test("the rubric rates by the gain the watched contract paid for and by the rules broken", () => {
   const t = "0x00000000000000000000000000000000000000aa" as Address;
@@ -440,3 +495,126 @@ async function measure(b: Bundle) {
     await f.stop();
   }
 }
+
+const cli = (args: string[], env: Record<string, string> = {}) => {
+  const p = Bun.spawnSync(["bun", new URL("../src/cli.ts", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env } });
+  return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString().trim() };
+};
+const asMe = () => ({ RPC_URL: url, SAPPER_GATE: net.contracts.gate, OPERATOR_KEY: KEYS[ME]!.slice(2), SAPPER_API: "http://127.0.0.1:9" });
+
+test("one runner per state file: a second refuses in one line, and a dead runner's lock is taken over", async () => {
+  const state = stateFile();
+  const first = Bun.spawn(["bun", new URL("../src/cli.ts", import.meta.url).pathname, "checker", "run", "--state", state], { env: { PATH: process.env.PATH ?? "", ...asMe() }, stdout: "pipe", stderr: "pipe" });
+  try {
+    for (let i = 0; i < 100 && !(await Bun.file(`${state}.lock`).exists()); i++) await Bun.sleep(100);
+    const second = cli(["checker", "run", "--state", state], asMe());
+    expect(second).toMatchObject({ code: 1, err: `Another runner (pid ${first.pid}) is using ${state}. Stop it, or give this runner its own --state.` });
+  } finally {
+    first.kill(9);
+    await first.exited;
+  }
+  // Killed, the first runner leaves its lock behind; its pid is gone, so the next runner takes the file.
+  expect(await Bun.file(`${state}.lock`).text()).toBe(String(first.pid));
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: quiet });
+  const stop = new AbortController();
+  const running = runner.run(stop.signal, 50);
+  await Bun.sleep(200);
+  await expect(runner.run(stop.signal)).rejects.toThrow(`Another runner in this process is using ${state}.`);
+  stop.abort();
+  await running;
+  expect(await Bun.file(`${state}.lock`).exists()).toBe(false);
+}, 60_000);
+
+test("a state file the kit cannot read, or a folder it cannot write, stops the runner and is left as it was", async () => {
+  const start = (statePath: string) => checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath, log: quiet });
+  await expect(start(`${tmpdir()}/no-such-folder-${process.pid}/sapper-checker.json`)).rejects.toThrow(`The state file's folder ${tmpdir()}/no-such-folder-${process.pid} does not exist or this user cannot write to it.`);
+  for (const text of ["{not json", "{}", "", "[]", '{"entries": []}']) {
+    const state = stateFile();
+    await Bun.write(state, text);
+    await expect(start(state)).rejects.toThrow(`${state} is not a Checker state file this kit can read, so the runner will not start or write over it. Restore it from a backup, or move it aside to start fresh`);
+    expect(await Bun.file(state).text()).toBe(text);
+  }
+}, 60_000);
+
+test("reverts read as the contracts' custom errors, which are the kit's errors", async () => {
+  const session = await connect(url, KEYS[ME]!, net.contracts.gate);
+  const err = await session.send(net.contracts.checkerNet, checkerNetAbi, "stake", [0n]).catch((e) => e);
+  expect(explain(err)).toBe("stake reverted: ZeroAmount");
+  const names = new Set<string>();
+  for (const name of ["SapperSettlementGate", "SapperCheckerNet", "SapperOperators", "SapperBountyPot", "ERC20"]) {
+    for (const item of (await Bun.file(new URL(`${name}.sol/${name}.json`, CONTRACTS)).json()).abi as { type: string; name: string; inputs: { type: string }[] }[]) {
+      if (item.type === "error") names.add(`${item.name}(${item.inputs.map((i) => i.type).join(",")})`);
+    }
+  }
+  const kit = ERRORS.map((e) => e.replace(/^error /, "").replace(/ \w+(?=[,)])/g, "").replace(/, /g, ","));
+  expect(new Set(kit)).toEqual(names);
+});
+
+test("a stake is checked against the balance and the minimum before anything is sent, and approved exactly", async () => {
+  const key = generatePrivateKey();
+  const fresh = privateKeyToAccount(key).address;
+  await test_.setBalance({ address: fresh, value: parseEther("1") });
+  const runner = await checker({ rpc: url, key, api, gate: net.contracts.gate, statePath: stateFile(), log: quiet });
+  await expect(runner.stake(STAKE)).rejects.toThrow("Insufficient balance: this key holds 0 TUSD, and the stake is 100 TUSD.");
+  await send(GOV, net.contracts.bountyToken, parseAbi(["function mint(address to, uint256 amount)"]), "mint", [fresh, 2n * STAKE]);
+  await expect(runner.stake(STAKE / 2n)).rejects.toThrow("50 TUSD is below the minimum stake of 100 TUSD.");
+  expect(await pub.getTransactionCount({ address: fresh })).toBe(0);
+  await runner.stake(STAKE);
+  const allowance = await pub.readContract({ address: net.contracts.bountyToken, abi: parseAbi(["function allowance(address, address) view returns (uint256)"]), functionName: "allowance", args: [fresh, net.contracts.checkerNet] });
+  expect(allowance).toBe(0n);
+}, 60_000);
+
+test("a gate without the operator network, a gate with no code and a contract that is not a gate are each named", async () => {
+  const old = await deploy(CONTRACTS, "MockGate.sol", "MockGate");
+  await send(GOV, old.address, old.abi, "setCheckerNet", [net.contracts.checkerNet]);
+  await send(GOV, old.address, old.abi, "setPot", [net.contracts.pot]);
+  await expect(sapperOn(url, old.address)).rejects.toThrow("The operator network is not on Robinhood Chain yet: its settlement gate has no operator-network functions. It opens with the Elysium release.");
+  const empty = "0x000000000000000000000000000000000000dead";
+  await expect(sapperOn(url, empty)).rejects.toThrow(`SAPPER_GATE (${empty}) has no contract on Robinhood Chain.`);
+  await expect(sapperOn(url, net.contracts.bountyToken)).rejects.toThrow(`SAPPER_GATE (${net.contracts.bountyToken}) is not a Sapper settlement gate on Robinhood Chain.`);
+  await expect(sapperOn(`http://127.0.0.1:1/v2/SECRETRPCKEY444`)).rejects.toThrow("RPC_URL (http://127.0.0.1:1) failed: HTTP request failed.");
+});
+
+test("a bundle with no archive endpoint for its chain, or one that lacks its block, says which setting to fix", async () => {
+  const b = await drain();
+  await expect(forkFor({ rpc: url }, { ...b, chainId: 999 })).rejects.toThrow(`No archive endpoint is set for HyperEVM: RPC_URL (${url}) serves Robinhood Chain. Set ARCHIVE_RPC_URL_999 to an endpoint with past state on chain 999.`);
+  await expect(forkFor({ rpc: url, archiveRpcs: { 999: url } }, { ...b, chainId: 999 })).rejects.toThrow(`ARCHIVE_RPC_URL_999 (${url}) serves Robinhood Chain, and the bundle is on HyperEVM.`);
+  await expect(forkFor({ rpc: url }, { ...b, forkBlock: 10_000_000 })).rejects.toThrow(`RPC_URL (${url}) lacks block 10000000 on Robinhood Chain. Set it to an archive endpoint that serves that block's state.`);
+}, 60_000);
+
+test("the CLI checks the command before any setting, names OPERATOR_KEY without echoing it, and prints whole tokens", async () => {
+  expect(cli(["--version"])).toMatchObject({ code: 0, out: "0.1.0\n" });
+  expect(cli(["checker", "stake", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("Stakes <amount> whole tokens") });
+  expect(cli(["help", "breaker"])).toMatchObject({ code: 0, out: expect.stringContaining("sapper-operator breaker claim") });
+  expect(cli(["checker", "frobnicate"])).toMatchObject({ code: 1, err: 'Unknown command "checker frobnicate". Run sapper-operator checker --help.' });
+  expect(cli(["frobnicate"])).toMatchObject({ code: 1, err: 'Unknown command "frobnicate". Run sapper-operator --help.' });
+  const off = "f".repeat(64);
+  for (const [key, said] of [["0x12", "OPERATOR_KEY is not a private key: it needs 64 hex characters, with or without 0x."], [off, "OPERATOR_KEY is not a private key an Ethereum account can have."]] as const) {
+    const r = cli(["checker", "status"], { ...asMe(), OPERATOR_KEY: key });
+    expect(r).toMatchObject({ code: 1, err: said });
+    expect(r.err).not.toContain(BigInt(`0x${off}`).toString());
+  }
+  expect(cli(["checker", "status"], { ...asMe(), RPC_URL: "http://127.0.0.1:1/v2/SECRETRPCKEY444" })).toMatchObject({ code: 1, err: "RPC_URL (http://127.0.0.1:1) failed: HTTP request failed." });
+
+  const status = cli(["checker", "status"], asMe());
+  expect(status.code).toBe(0);
+  expect(JSON.parse(status.out)).toMatchObject({ stake: expect.stringMatching(/^[\d,.]+ TUSD$/), pendingUnstake: expect.stringMatching(/ TUSD$/), unpaid: expect.stringMatching(/ TUSD$/) });
+}, 60_000);
+
+test("info and scopes on an API that has no operator routes yet say when the network opens", async () => {
+  const closed = Bun.serve({ port: 0, fetch: () => new Response("404 Not Found", { status: 404 }) });
+  // The stand-in answers from this process, so the CLI runs without blocking it.
+  const run = async (args: string[], env: Record<string, string>) => {
+    const p = Bun.spawn(["bun", new URL("../src/cli.ts", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env }, stdout: "pipe", stderr: "pipe" });
+    return { code: await p.exited, err: (await new Response(p.stderr).text()).trim() };
+  };
+  try {
+    const at = `http://127.0.0.1:${closed.port}`;
+    for (const command of ["scopes", "info"]) {
+      expect(await run([command], { SAPPER_API: `${at}/v1?key=SECRETKEY123`, RPC_URL: url })).toEqual({ code: 1, err: `The operator network opens with Sapper's Elysium release. ${at} does not offer it yet.` });
+    }
+  } finally {
+    closed.stop(true);
+  }
+});
+
