@@ -33,7 +33,7 @@
     "serve": "mm-snap serve",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest",
-    "test:elysium": "node scripts/test-elysium.mjs",
+    "test:robinhood": "node scripts/test-robinhood.mjs",
     "screenshots": "npm run build && SNAP_UI_DIR=/tmp/sapper-snap-ui NODE_OPTIONS=--experimental-vm-modules jest --selectProjects snap -t 'insight screens' && node scripts/screenshots.mjs /tmp/sapper-snap-ui screenshots /tmp/sapper-snap-panel.png",
     "inspect": "bun scripts/inspect.ts",
     "prepublishOnly": "node scripts/sync-deployment.mjs --release && mm-snap build"

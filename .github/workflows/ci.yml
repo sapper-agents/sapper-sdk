@@ -143,7 +143,7 @@ jobs:
       - name: generated files match the deployment record
         run: node scripts/sync-deployment.mjs --check
       - run: npm test
-      - run: npm run test:elysium
+      - run: npm run test:robinhood
       - name: the build leaves the committed files as they are
         run: git diff --exit-code -- .
 
