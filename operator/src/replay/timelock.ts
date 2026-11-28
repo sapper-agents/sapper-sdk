@@ -1,6 +1,7 @@
 import { encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, toBytes, toHex, zeroAddress, type Address, type Hex } from "viem";
 import type { Setup } from "./bundle";
 import { mined, type Fork } from "./anvil";
+import { isTransportError } from "./transport";
 
 // OpenZeppelin TimelockController (v4.9 and v5). Older releases lack CallSalt and CANCELLER_ROLE;
 // nothing here depends on either being present.
@@ -49,7 +50,8 @@ export const cancelCalldata = (operationId: Hex) => encodeFunctionData({ abi: ti
 async function hasRole(fork: Fork, timelock: Address, role: Hex, who: Address, blockNumber?: bigint) {
   try {
     return await fork.pub.readContract({ address: timelock, abi: timelockAbi, functionName: "hasRole", args: [role, who], blockNumber });
-  } catch {
+  } catch (err) {
+    if (isTransportError(err)) throw err;
     return false;
   }
 }
@@ -79,7 +81,8 @@ export async function applySetup(fork: Fork, s: Setup, attacker: Address, receip
   try {
     if (ids.single && (await read<boolean>("isOperationPending", [ids.single], at))) operationId = ids.single;
     else if (await read<boolean>("isOperationPending", [ids.batch], at)) operationId = ids.batch;
-  } catch {
+  } catch (err) {
+    if (isTransportError(err)) throw err;
     return { ok: false, reason: "setup timelock is not a TimelockController" };
   }
   if (!operationId) return { ok: false, reason: "setup does not match an operation pending on the timelock at the pinned block" };

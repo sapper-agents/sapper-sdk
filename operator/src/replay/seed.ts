@@ -2,6 +2,7 @@ import { encodeFunctionData, erc20Abi, pad, toHex, zeroAddress, type Address, ty
 import { poolId, PROBE, PROBE_OPERATOR, seedData, seedsFor, TEST_TOKEN } from "./probe";
 import { probesIn, type Rule } from "./rules";
 import { mined, type Fork } from "./anvil";
+import { isTransportError } from "./transport";
 import artifacts from "./v4/artifacts.json";
 
 export type Seeded = { pool: Hex; seeded: boolean };
@@ -16,7 +17,8 @@ async function deal(fork: Fork, token: Address, who: Address, amount: bigint) {
   let list: { accessList: { address: string; storageKeys: Hex[] }[] };
   try {
     list = (await fork.test.request({ method: "eth_createAccessList" as never, params: [{ to: token, data }, "latest"] as never })) as typeof list;
-  } catch {
+  } catch (err) {
+    if (isTransportError(err)) throw err;
     return false;
   }
   const value = pad(toHex(amount), { size: 32 });
@@ -27,7 +29,9 @@ async function deal(fork: Fork, token: Address, who: Address, amount: bigint) {
         await fork.test.setStorageAt({ address: token, index: slot, value });
         return true;
       }
-    } catch {}
+    } catch (err) {
+      if (isTransportError(err)) throw err;
+    }
   }
   return false;
 }

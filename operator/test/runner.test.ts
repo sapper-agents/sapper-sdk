@@ -5,7 +5,8 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { checker } from "../src/checker";
-import { ballot, bundleHash, fork, mined, rate, replay, resultHash, rootCause, UNAVAILABLE, type Bundle, type Measurement } from "../src/replay";
+import { ballot, bundleHash, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
+import { isTransportError } from "../src/replay/transport";
 
 const CONTRACTS = new URL("../../contracts/out/", import.meta.url);
 const FIXTURES = new URL("../../fixtures/out/", import.meta.url);
@@ -201,6 +202,30 @@ test("a fork of HyperEVM takes its 30M block gas limit, and a fork of the wrong 
   } finally {
     upstream.proc.kill();
   }
+}, 60_000);
+
+test("a read that fails in transport stops the replay, and a revert or an EVM halt stays a result", async () => {
+  const upstream = await startAnvil(["--chain-id", "4663"]);
+  const up = createTestClient({ mode: "anvil", transport: http(upstream.url) });
+  const [reverts, halts, unread] = ["0x60006000fd", "0xfe", ""].map((_, i) => `0x${(0xd00 + i).toString(16).padStart(40, "0")}` as Address);
+  await up.setCode({ address: reverts!, bytecode: "0x60006000fd" });
+  await up.setCode({ address: halts!, bytecode: "0xfe" });
+  await up.mine({ blocks: 2 });
+  const f = await fork({ upstream: upstream.url, block: 2, chainId: 4663 });
+  const read = (target: Address): Rule => ({ id: "reads", description: "a read", lhs: { call: { target, fn: "totalSupply() view returns (uint256)", args: [] } }, op: ">=", rhs: { const: "0" } });
+  try {
+    expect(await evaluate(f.pub, [read(reverts!), read(halts!)])).toMatchObject([{ holds: false, lhs: "revert" }, { holds: false, lhs: "revert" }]);
+    upstream.proc.kill();
+    await upstream.proc.exited;
+    // The fork has not fetched this account yet, so the read goes to the dead upstream.
+    const err = await evaluate(f.pub, [read(unread!)]).catch((e) => e);
+    expect(isTransportError(err)).toBe(true);
+    await expect(timelockRoles(f, unread!, unread!)).rejects.toThrow();
+  } finally {
+    await f.stop();
+    upstream.proc.kill();
+  }
+  expect(isTransportError(await f.pub.getBalance({ address: reverts! }).catch((e) => e))).toBe(true);
 }, 60_000);
 
 test("no bundle on file, or one that is not the claimed one, is voted as a failed replay", async () => {

@@ -1,6 +1,7 @@
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseAbiItem, toBytes, type AbiFunction, type Address, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
 import { normalizeProbe, probeCall, probeOperand, type Probe } from "./probe";
+import { isTransportError } from "./transport";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 
@@ -93,7 +94,8 @@ async function readProbe(client: PublicClient, p: Probe, blockNumber?: bigint) {
   try {
     const res = await client.call({ to, data, blockNumber });
     return BigInt(res.data ?? "0x").toString();
-  } catch {
+  } catch (err) {
+    if (isTransportError(err)) throw err;
     return "revert";
   }
 }
@@ -124,7 +126,8 @@ export async function readOperand(client: PublicClient, o: Operand, blockNumber?
     const res = await client.call({ to: o.call.target as Address, data, blockNumber });
     const out = decodeFunctionResult({ abi: [fn], data: res.data ?? "0x" });
     return toBig(Array.isArray(out) ? out[0] : out).toString();
-  } catch {
+  } catch (err) {
+    if (isTransportError(err)) throw err;
     return "revert";
   }
 }

@@ -4,6 +4,7 @@ import { evaluate, hashJson, operandCall, type Evaluation, type Rule } from "./r
 import { mined, type Fork } from "./anvil";
 import { HYPERCORE_CHAINS, touchedByCall, touchedByTx } from "./hypercore";
 import { applySetup, timelockRoles } from "./timelock";
+import { isTransportError } from "./transport";
 import { hasProbes, prepareProbes, type Seeded } from "./seed";
 
 export type TxResult = { status: "success" | "reverted"; gasUsed: string; created: string | null };
@@ -55,7 +56,9 @@ async function controls(fork: Fork, target: Address, who: Address) {
     try {
       const out = await fork.pub.readContract({ address: target, abi: controlAbi, functionName: p.functionName, args: p.args as never });
       if (out === true || (typeof out === "string" && out.toLowerCase() === who)) return true;
-    } catch {}
+    } catch (err) {
+      if (isTransportError(err)) throw err;
+    }
   }
   return false;
 }
@@ -64,7 +67,8 @@ async function balanceOf(fork: Fork, token: string, who: Address) {
   if (token === "eth") return (await fork.pub.getBalance({ address: who })).toString();
   try {
     return (await fork.pub.readContract({ address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who] })).toString();
-  } catch {
+  } catch (err) {
+    if (isTransportError(err)) throw err;
     return "0";
   }
 }
