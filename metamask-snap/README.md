@@ -58,9 +58,28 @@ Sapper's deployment record:
 Log queries are split to fit the RPC's limits. If the RPC refuses them, the panel still shows the pot and marks the
 finding record as unavailable. It never shows a partial count.
 
+## See what the Snap shows for a contract
+
+`npm run inspect -- <address> [rpc-url]` prints the panel this build shows for a contract on Robinhood Chain, read live
+through the chain's public RPC, or through the RPC you give. It needs [Bun](https://bun.sh).
+
+## Generated files
+
+`src/deployment.ts`, and the chain's name in `snap.manifest.json`, `package.json` and this README, come from Sapper's
+deployment record in `contracts/deployments`, and `npm run build` writes them first. To check them without writing,
+run `node scripts/sync-deployment.mjs --check`: it prints one line saying they are up to date, or exits with 1 and
+names the stale ones. `--help` lists the other options. Edit `scripts/readme.template.md`, not this README.
+
 ## Tests
 
 `npm test` builds the Snap, runs the unit tests and runs the Snap against a local chain with Sapper's contracts deployed
-by their own scripts. It needs [Foundry](https://getfoundry.sh) v1.8.1 and the `contracts` submodule.
+by their own scripts. It needs [Foundry](https://getfoundry.sh) v1.8.1, and the `contracts` submodule with its
+dependencies installed. From a clone:
+
+```sh
+git submodule update --init                  # at the repository root
+(cd ../contracts && forge soldeer install)   # from metamask-snap
+npm ci && npm test
+```
 
 <!-- Generated from scripts/readme.template.md by scripts/sync-deployment.mjs. Edit the template. -->
