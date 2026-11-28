@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, http, keccak256, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -6,7 +7,7 @@ import { checkerNetAbi, gateAbi } from "../src/abi";
 import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { GATES, sapperOn } from "../src/chain";
 import { checker } from "../src/checker";
-import { ballot, bundleHash, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
+import { ballot, bundleHash, commitmentOf, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
 import { isTransportError } from "../src/replay/transport";
 
 const CONTRACTS = new URL("../../contracts/out/", import.meta.url);
@@ -35,6 +36,9 @@ let proxy: Address;
 let withdraw: (to: Address, amount: bigint) => Hex;
 let setupBlock: number;
 const packages = new Map<Hex, ReplayPackage | null>();
+const fetched = new Map<Hex, number>();
+let files = 0;
+const stateFile = () => `${tmpdir()}/sapper-checker-${process.pid}-${++files}.json`;
 
 const chainOf = (rpc: string) => ({ id: CHAIN_ID, name: "local", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }) as const;
 const wallet = (i: number) => createWalletClient({ chain: chainOf(url), transport: http(url), pollingInterval: 50, account: privateKeyToAccount(KEYS[i]!) });
@@ -62,6 +66,7 @@ const api: Api = {
     throw new Error("not used");
   },
   package: async (findingId, body) => {
+    fetched.set(findingId, (fetched.get(findingId) ?? 0) + 1);
     const pkg = packages.get(findingId);
     return pkg ? { available: true, sealed: await seal(JSON.stringify(pkg), body.key) } : { available: false };
   },
@@ -142,7 +147,7 @@ beforeAll(async () => {
 afterAll(() => anvil?.kill());
 
 test("the runner stakes, replays a real bundle on a fresh fork, commits and reveals", async () => {
-  const state = `${tmpdir()}/sapper-checker-${process.pid}.json`;
+  const state = stateFile();
   const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: quiet });
   await runner.stake(STAKE);
   expect(await runner.status()).toMatchObject({ stake: STAKE, drawable: true, strikes: 0 });
@@ -166,6 +171,8 @@ test("the runner stakes, replays a real bundle on a fresh fork, commits and reve
   const revealed = await voteOf(findingId);
   expect(revealed.revealed).toBe(true);
   expect(revealed.passed).toBe(true);
+  expect((await stat(state)).mode & 0o777).toBe(0o600);
+  expect((await readdir(tmpdir())).filter((f) => f.startsWith(state.split("/").at(-1)!) && f.endsWith(".tmp"))).toEqual([]);
 
   // A second replay on a fresh fork measures the same bundle to the result hash the runner revealed.
   const again = await measure(bundle);
@@ -253,8 +260,30 @@ test("a read that fails in transport stops the replay, and a revert or an EVM ha
   expect(isTransportError(await f.pub.getBalance({ address: reverts! }).catch((e) => e))).toBe(true);
 }, 60_000);
 
+test("a commit that fails is sent again with the result and salt on file, without replaying again", async () => {
+  const state = stateFile();
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: quiet });
+  const bundle = await drain(parseEther("1"));
+  const findingId = await claim(bundle);
+  packages.set(findingId, { bundle, rules: [], watchTokens: [], prices: net.prices });
+  const gas = await pub.getBalance({ address: address(ME) });
+  await test_.setBalance({ address: address(ME), value: 0n });
+  await runner.tick();
+  const { passed, salt, result, commitment } = runner.entries().find((e) => e.findingId === findingId)!;
+  expect([passed, commitment]).toEqual([true, undefined]);
+  expect(salt).toMatch(/^0x[0-9a-f]{64}$/);
+  expect((await voteOf(findingId)).commitment).toBe(`0x${"00".repeat(32)}`);
+
+  await test_.setBalance({ address: address(ME), value: gas });
+  const restarted = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: state, log: quiet });
+  await restarted.tick();
+  expect((await voteOf(findingId)).commitment).toBe(commitmentOf(findingId, address(ME), true, result!, salt!));
+  expect(fetched.get(findingId)).toBe(1);
+  await expect(checker({ rpc: url, key: KEYS[OTHER]!, api, gate: net.contracts.gate, statePath: state, log: quiet })).rejects.toThrow(`holds the rounds of the Checker ${address(ME)}`);
+}, 120_000);
+
 test("no bundle on file, or one that is not the claimed one, is voted as a failed replay", async () => {
-  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, log: quiet });
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: quiet });
   const bundle = await drain(parseEther("1"));
   const unfiled = await claim(bundle);
   const swapped = await claim(bundle, keccak256(toHex("some other bundle")));
@@ -269,7 +298,7 @@ test("no bundle on file, or one that is not the claimed one, is voted as a faile
 
 test("a missed window is reported and never revealed late", async () => {
   const lines: string[] = [];
-  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, log: (l) => lines.push(l) });
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: (l) => lines.push(l) });
   const bundle = await drain(parseEther("2"));
   const findingId = await claim(bundle);
   packages.set(findingId, { bundle, rules: [], watchTokens: [], prices: net.prices });

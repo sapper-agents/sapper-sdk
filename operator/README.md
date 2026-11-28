@@ -52,7 +52,7 @@ If no bundle matching the claim was filed, every Checker votes the same failed r
 Things that cost stake:
 
 - **A missed window.** Commits are due within the commit window (5 minutes by default) and reveals within the reveal window (30 minutes). Keep the runner online and its RPC healthy.
-- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal. Without the file a commit cannot be revealed.
+- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal, readable by your user only. Without the file a commit cannot be revealed. Each key needs its own file (`--state`).
 - **A different result.** Use the Foundry release above and an RPC that serves the pinned block correctly.
 
 `sapper-operator checker status` shows your stake, strikes and unpaid balance. `sapper-operator checker collect` moves payments for verified work to your address. The Checkers in a confirming majority split 5% of the bounty.

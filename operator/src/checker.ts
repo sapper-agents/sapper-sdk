@@ -1,3 +1,4 @@
+import { chmod, rename, writeFile } from "node:fs/promises";
 import { keccak256, parseAbiItem, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, potAbi, SEVERITY_NAME } from "./abi";
 import { boxKeypair, packageMessage, type Api, type ReplayPackage } from "./api";
@@ -13,7 +14,8 @@ export type CheckerOptions = {
   api: Api;
   // Sapper's settlement gate, for a chain this kit has no record of. The other contracts are read from it.
   gate?: Address;
-  // Salts wait here between commit and reveal. Lose the file and the reveal is lost with it.
+  // Salts wait here between commit and reveal. Lose the file and the reveal is lost with it. Default
+  // sapper-checker.json in the working directory.
   statePath?: string;
   fromBlock?: number;
   lookback?: number;
@@ -32,12 +34,13 @@ type Entry = {
   ruling?: keyof typeof RULING;
   severity?: keyof typeof SEVERITY;
   reason?: string;
-  commitTx?: Hex;
+  // The commitment on chain, once it is there.
+  commitment?: Hex;
   revealTx?: Hex;
   missed?: boolean;
 };
 
-type State = { block: number | null; entries: Record<string, Entry> };
+type State = { checker?: Address; block: number | null; entries: Record<string, Entry> };
 type Claimed = { target: Address; chainId: bigint; forkBlock: bigint; bundleHash: Hex };
 
 const roundOpened = parseAbiItem("event RoundOpened(bytes32 indexed findingId, address[] checkers, uint64 commitEnd, uint64 revealEnd)");
@@ -57,9 +60,18 @@ export async function checker(opts: CheckerOptions) {
   const log = opts.log ?? console.log;
   const netAt = contracts.checkerNet;
   const gateAt = contracts.gate;
-  const file = opts.statePath ? Bun.file(opts.statePath) : null;
-  const state: State = file && (await file.exists()) ? await file.json() : { block: opts.fromBlock != null ? opts.fromBlock - 1 : null, entries: {} };
-  const save = async () => void (opts.statePath && (await Bun.write(opts.statePath, JSON.stringify(state, null, 2))));
+  const statePath = opts.statePath ?? "sapper-checker.json";
+  const file = Bun.file(statePath);
+  const state: State = (await file.exists()) ? await file.json() : { block: opts.fromBlock != null ? opts.fromBlock - 1 : null, entries: {} };
+  if (state.checker && state.checker !== me) throw new Error(`${statePath} holds the rounds of the Checker ${state.checker}. Give ${me} its own state file.`);
+  state.checker = me;
+  // The salts are secrets until revealed: written whole or not at all, readable by this user only.
+  async function save() {
+    const next = `${statePath}.${process.pid}.tmp`;
+    await writeFile(next, JSON.stringify(state, null, 2), { mode: 0o600 });
+    await chmod(next, 0o600);
+    await rename(next, statePath);
+  }
 
   async function fetchPackage(findingId: Hex): Promise<ReplayPackage | null> {
     const box = await boxKeypair();
@@ -98,45 +110,48 @@ export async function checker(opts: CheckerOptions) {
     const onChain = (await pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: e.kind === "round" ? "voteOf" : "ballotOf", args: [e.findingId, me] })).commitment;
     const mine = e.kind === "round" ? commitmentOf(e.findingId, me, e.passed!, e.result!, e.salt) : voteCommitmentOf(e.findingId, me, e.ruling!, e.severity!, e.salt);
     if (onChain !== mine) return false;
-    e.commitTx = onChain;
+    e.commitment = onChain;
     return true;
   }
 
+  // A commit that failed is retried with the result and salt already on file: the first attempt may still land, and
+  // only that salt opens it.
   async function commitRound(e: Entry) {
-    const pkg = await fetchPackage(e.findingId);
-    e.passed = false;
-    e.result = UNAVAILABLE;
-    e.reason = "no bundle matching the claim was filed";
-    if (pkg) {
-      const m = await measure(pkg);
-      e.passed = passes(m);
-      e.result = resultHash(m);
-      e.reason = m.confirmed && !e.passed ? "replay reached HyperCore, which a fork cannot verify" : m.reason;
+    if (!e.result) {
+      const pkg = await fetchPackage(e.findingId);
+      const m = pkg ? await measure(pkg) : null;
+      e.passed = m ? passes(m) : false;
+      e.result = m ? resultHash(m) : UNAVAILABLE;
+      e.reason = !m ? "no bundle matching the claim was filed" : m.confirmed && !e.passed ? "replay reached HyperCore, which a fork cannot verify" : m.reason;
     }
-    e.salt = randomSalt();
+    e.salt ??= randomSalt();
     await save();
-    const receipt = await session.send(netAt, checkerNetAbi, "commit", [e.findingId, commitmentOf(e.findingId, me, e.passed, e.result, e.salt)]);
-    e.commitTx = receipt.transactionHash;
+    const commitment = commitmentOf(e.findingId, me, e.passed!, e.result, e.salt);
+    await session.send(netAt, checkerNetAbi, "commit", [e.findingId, commitment]);
+    e.commitment = commitment;
     log(`committed ${e.findingId}: ${e.passed ? "reproduced" : "not reproduced"} (${e.reason})`);
   }
 
   async function commitVote(e: Entry) {
-    const pkg = await fetchPackage(e.findingId);
-    if (!pkg) throw new Error(`no bundle on file for the disputed finding ${e.findingId}`);
-    const [g, d] = await Promise.all([
-      pub.readContract({ address: gateAt, abi: gateAbi, functionName: "finding", args: [e.findingId] }),
-      pub.readContract({ address: gateAt, abi: gateAbi, functionName: "disputeOf", args: [e.findingId] }),
-    ]);
-    const m = await measure(pkg);
-    const rubric = rate(pkg.bundle, m, pkg.rules, pkg.prices);
-    const duplicate = await knownIssue(e.findingId, g, rootCause(pkg.bundle), d.duplicateOf);
-    const choice = ballot(SEVERITY_NAME[g.severity]!, rubric.severity, duplicate);
-    [e.ruling, e.severity, e.reason] = [choice.ruling, choice.severity, m.reason];
-    e.salt = randomSalt();
+    if (!e.ruling || !e.severity) {
+      const pkg = await fetchPackage(e.findingId);
+      if (!pkg) throw new Error(`no bundle on file for the disputed finding ${e.findingId}`);
+      const [g, d] = await Promise.all([
+        pub.readContract({ address: gateAt, abi: gateAbi, functionName: "finding", args: [e.findingId] }),
+        pub.readContract({ address: gateAt, abi: gateAbi, functionName: "disputeOf", args: [e.findingId] }),
+      ]);
+      const m = await measure(pkg);
+      const rubric = rate(pkg.bundle, m, pkg.rules, pkg.prices);
+      const duplicate = await knownIssue(e.findingId, g, rootCause(pkg.bundle), d.duplicateOf);
+      const choice = ballot(SEVERITY_NAME[g.severity]!, rubric.severity, duplicate);
+      [e.ruling, e.severity, e.reason] = [choice.ruling, choice.severity, m.reason];
+    }
+    e.salt ??= randomSalt();
     await save();
-    const receipt = await session.send(netAt, checkerNetAbi, "commitVote", [e.findingId, voteCommitmentOf(e.findingId, me, choice.ruling, choice.severity, e.salt)]);
-    e.commitTx = receipt.transactionHash;
-    log(`voted on ${e.findingId}: ${choice.ruling === "Lower" ? `lower to ${choice.severity}` : choice.ruling.toLowerCase()}`);
+    const commitment = voteCommitmentOf(e.findingId, me, e.ruling, e.severity, e.salt);
+    await session.send(netAt, checkerNetAbi, "commitVote", [e.findingId, commitment]);
+    e.commitment = commitment;
+    log(`voted on ${e.findingId}: ${e.ruling === "Lower" ? `lower to ${e.severity}` : e.ruling.toLowerCase()}`);
   }
 
   // Reveals open when the commit window closes, or as soon as every drawn Checker has committed.
@@ -173,12 +188,12 @@ export async function checker(opts: CheckerOptions) {
     for (const e of Object.values(state.entries)) {
       if (e.revealTx || e.missed) continue;
       try {
-        if (!e.commitTx && !(await landed(e))) {
+        if (!e.commitment && !(await landed(e))) {
           if (now > e.commitEnd) e.missed = true;
           else await (e.kind === "round" ? commitRound(e) : commitVote(e));
         } else if (now > e.revealEnd) e.missed = true;
         else await reveal(e, now);
-        if (e.missed) log(`missed the ${e.commitTx ? "reveal" : "commit"} window for ${e.findingId}: this costs stake`);
+        if (e.missed) log(`missed the ${e.commitment ? "reveal" : "commit"} window for ${e.findingId}: this costs stake`);
       } catch (err) {
         log(`${e.findingId}: ${err instanceof Error ? err.message : String(err)}`);
       }

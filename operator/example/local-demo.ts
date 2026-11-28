@@ -1,6 +1,8 @@
 // Runs an outside Breaker and an outside Checker against a local Sapper stack, from claim to payout.
 // Start the stack first (see the README), then: bun example/local-demo.ts <watched contract>
 // The keys are anvil's published development keys 12 and 13, which the local stack registers and funds.
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createPublicClient, encodeFunctionData, formatUnits, http, parseAbi, parseEther, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { breaker, checker, sapperApi, type Bundle } from "../src";
@@ -17,7 +19,8 @@ const listed = (await api.scopes()).find((s) => s.target === target);
 if (!listed) throw new Error(`${target} is not open to the operator network`);
 console.log(`${target} is open to the operator network with ${listed.rules.length} declared rule${listed.rules.length === 1 ? "" : "s"}`);
 
-const runner = await checker({ rpc, key: CHECKER_KEY, api, log: (line) => console.log(`[checker] ${line}`) });
+// A demo run keeps its salts apart from any real Checker's sapper-checker.json.
+const runner = await checker({ rpc, key: CHECKER_KEY, api, statePath: join(tmpdir(), `sapper-demo-checker-${process.pid}.json`), log: (line) => console.log(`[checker] ${line}`) });
 const stop = new AbortController();
 void runner.run(stop.signal);
 
