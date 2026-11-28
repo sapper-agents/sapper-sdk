@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAddress, recoverTypedDataAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { chainIdOf, eip3009Types, kindOf, PERMIT2, permit2Types, pickLane, signPayment, X402_PERMIT2_PROXY } from "../lib/pay.mjs";
+import { encodeFunctionData, erc20Abi, maxUint256 } from "viem";
+import { chainIdOf, checkApproval, eip3009Types, kindOf, PERMIT2, permit2Types, pickLane, signPayment, X402_PERMIT2_PROXY } from "../lib/pay.mjs";
 
 const account = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
 const TREASURY = "0x000000000000000000000000000000000000BEEF";
@@ -66,5 +67,14 @@ test("a Permit2 lane signs a witness transfer to the x402 proxy, paid to the lan
       signature: payment.payload.signature,
     });
     assert.equal(signer, account.address);
+  }
+});
+
+test("only the Permit2 approval of exactly the lane's amount, on its chain and without value, may be sent", () => {
+  const approve = (spender, amount) => encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [spender, amount] });
+  const exact = { chainId: 99901, to: USDC_ELYSIUM, data: approve(PERMIT2, 25_000_000n) };
+  checkApproval(usdc, exact);
+  for (const tx of [{ ...exact, data: approve(PERMIT2, maxUint256) }, { ...exact, data: approve("0x000000000000000000000000000000000000dead", 25_000_000n) }, { ...exact, chainId: 8453 }, { ...exact, to: SAPR }, { ...exact, value: "0x1" }]) {
+    assert.throws(() => checkApproval(usdc, tx), /so nothing was sent/);
   }
 });

@@ -148,7 +148,7 @@ Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed b
 | `base` | USDC on Base | a transfer authorization |
 | `home` | the home chain's own lane, where its dollar token takes transfer authorizations | a transfer authorization |
 
-The payment settles only after your contracts deploy on the fork. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit2` sends it for you. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
+The payment settles only after your contracts deploy on the fork. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit2` sends it for you, on the lane's chain. The plugin accepts only an approval of Permit2 for exactly the run's price. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
 
 ## Paying with scan time
 

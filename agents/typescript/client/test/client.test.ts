@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { privateKeyToAccount } from "viem/accounts";
-import { getAddress, keccak256, toBytes, verifyMessage, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress, keccak256, maxUint256, toBytes, verifyMessage, type Hex } from "viem";
 import { DISCLOSURE_MESSAGE, keypairFromSignature, openSealed, SapperClient, SapperError, signerFromAccount, type Approval, type SapperSigner } from "../src/index.js";
+import { PERMIT2 } from "../src/pay.js";
 import vectors from "../../../test-vectors.json" with { type: "json" };
 import { ASSET, fakeApi, type FakeOptions } from "./fake-api.js";
 
@@ -90,7 +91,7 @@ test("on Elysium the Permit2 lane stops at the approval with nothing charged, or
   const err = await client.scan({ contract: VAULT, signer: w.signer }).catch((e) => e);
   expect(err).toBeInstanceOf(SapperError);
   expect(err.code).toBe("approval_needed");
-  expect(err.approve).toEqual({ chainId: 99901, to: getAddress(ASSET), data: "0x095ea7b3" });
+  expect(err.approve).toEqual({ chainId: 99901, to: getAddress(ASSET), data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PERMIT2, 25_000_000n] }) });
   expect(err.message).toContain("Nothing was charged");
   expect(err.message).toContain("on Elysium");
   expect(api.orders.size).toBe(0);
@@ -207,4 +208,44 @@ test("waitForResult follows the scan to a clear result", async () => {
   const r = await client.waitForResult(order, { intervalMs: 10, onUpdate: (u) => seen.push(u.status) });
   expect(r).toMatchObject({ done: true, found: false, severity: null });
   expect(seen).toEqual(["queued", "clear"]);
+});
+
+test("an approval other than Permit2 for exactly the payment is refused before any wallet sees it", async () => {
+  const approve = (args: readonly [`0x${string}`, bigint]) => encodeFunctionData({ abi: erc20Abi, functionName: "approve", args });
+  const wrong = [
+    { data: approve([PERMIT2, maxUint256]) },
+    { data: approve(["0x000000000000000000000000000000000000dead", 25_000_000n]) },
+    { to: "0x00000000000000000000000000000000000000ff" },
+    { data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [PERMIT2, 25_000_000n] }) },
+    { value: "1" },
+  ];
+  for (const approval of wrong) {
+    const { api, client } = elysium({ approval }, { lane: "elysium" });
+    const w = counting(signer);
+    for (const allowed of [false, true]) {
+      const err = await client.scan({ contract: VAULT, signer: w.signer, approve: allowed }).catch((e) => e);
+      expect(err).toMatchObject({ code: "payment_refused" });
+      expect(err.message).toContain("so nothing was sent");
+      expect(err.approve).toBeUndefined();
+    }
+    expect(w.calls.sent).toEqual([]);
+    expect(api.orders.size).toBe(0);
+  }
+});
+
+test("signerFromAccount sends the approval only through an RPC that serves the lane's chain", async () => {
+  const methods: string[] = [];
+  const rpc = Bun.serve({ port: 0, fetch: async (req) => {
+    const call = (await req.json()) as { id: number; method: string };
+    methods.push(call.method);
+    return Response.json({ jsonrpc: "2.0", id: call.id, result: call.method === "eth_chainId" ? "0x1" : null });
+  } });
+  try {
+    const wallet = signerFromAccount(owner, { rpcUrls: { 99901: `http://127.0.0.1:${rpc.port}` } });
+    const tx = { chainId: 99901, to: getAddress(ASSET), data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PERMIT2, 25_000_000n] }) };
+    await expect(wallet.sendTransaction!(tx)).rejects.toThrow("serves chain 1, so the Permit2 approval was not sent");
+    expect(methods).toEqual(["eth_chainId"]);
+  } finally {
+    rpc.stop(true);
+  }
 });

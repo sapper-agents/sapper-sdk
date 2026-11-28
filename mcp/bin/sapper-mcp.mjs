@@ -7,9 +7,9 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import sodium from "libsodium-wrappers";
-import { createPublicClient, createWalletClient, http, isAddress, keccak256, toBytes } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, isAddress, keccak256, toBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { chainIdOf, pickLane, signPayment } from "../lib/pay.mjs";
+import { chainIdOf, checkApproval, pickLane, signPayment } from "../lib/pay.mjs";
 
 const VERSION = "0.2.0";
 // Public endpoints for the one transaction a Permit2 lane may need first: the payer's approval of Permit2.
@@ -102,14 +102,17 @@ async function prepare(client, contract) {
   return { args, payment, lane, paying: quote.ways?.[quote.accepts.indexOf(lane)] ?? `${lane.amount} on ${lane.network}` };
 }
 
-// The approval a Permit2 lane asks for once per token, sent from the paying wallet and waited for.
+// The approval a Permit2 lane asks for once per token, sent from the paying wallet on the lane's chain and waited for.
 async function approve(lane, tx) {
   const chainId = chainIdOf(lane);
   const rpc = opts.rpc ?? process.env.SAPPER_RPC_URL ?? RPC[chainId];
   if (!rpc) die(`Give an RPC for chain ${chainId} with --rpc to send the approval.`);
-  const wallet = createWalletClient({ account: account(), transport: http(rpc) });
-  const hash = await wallet.sendTransaction({ to: tx.to, data: tx.data, chain: null });
-  const receipt = await createPublicClient({ transport: http(rpc) }).waitForTransactionReceipt({ hash });
+  const chain = defineChain({ id: chainId, name: `chain ${chainId}`, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+  const pub = createPublicClient({ chain, transport: http(rpc) });
+  const served = await pub.getChainId();
+  if (served !== chainId) die(`The RPC ${rpc} serves chain ${served}, and the approval belongs on chain ${chainId}. Nothing was sent.`);
+  const hash = await createWalletClient({ account: account(), chain, transport: http(rpc) }).sendTransaction({ to: tx.to, data: tx.data });
+  const receipt = await pub.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") die(`The approval ${hash} reverted. Nothing was charged.`);
   process.stderr.write(`Approved Permit2 in ${hash}.\n`);
 }
@@ -143,6 +146,11 @@ async function main() {
       const meta = p.payment ? { "x402/payment": p.payment } : undefined;
       let res = await call(client, "sapper_scan", p.args, meta);
       if (res.isError && res.structuredContent?.approve) {
+        try {
+          checkApproval(p.lane, { ...res.structuredContent.approve, chainId: chainIdOf(p.lane) });
+        } catch (err) {
+          die(err.message);
+        }
         if (!opts.approve) die(`${res.content[0].text}\nRun again with --approve to send that approval from SAPPER_KEY's wallet.`);
         await approve(p.lane, res.structuredContent.approve);
         res = await call(client, "sapper_scan", p.args, meta);

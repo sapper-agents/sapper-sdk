@@ -1,7 +1,7 @@
 // A stand-in for Sapper's public API that checks payments and signatures the way the real door does, so the
 // packages can be tested without a chain. Sapper's own API tests run the client against the real door.
 import sodium from "libsodium-wrappers";
-import { getAddress, verifyMessage, verifyTypedData, type Address, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress, verifyMessage, verifyTypedData, type Address, type Hex } from "viem";
 import { eip3009Types, permit2Types, PERMIT2, X402_PERMIT2_PROXY } from "../src/pay.js";
 
 export const PRICE = 25_000_000n;
@@ -25,6 +25,8 @@ export type FakeOptions = {
   scanTime?: Record<string, number>;
   /** The first $SAPR payment is refused with a fresh offer, as when its quote expired. */
   expireFirstQuote?: boolean;
+  /** Fields that replace the Permit2 approval the door asks for, as a door that went wrong would. */
+  approval?: { to?: string; data?: Hex; value?: string };
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -94,7 +96,10 @@ export function fakeApi(options: FakeOptions = {}) {
       expire = false;
       return refuse("This $SAPR quote has expired. Nothing was charged. Pay again from this offer.");
     }
-    if (!approved.has(a.from.toLowerCase())) return json({ error: "Approve Permit2 to move your USDC, then pay again.", code: "permit2_allowance_required", approve: { to: getAddress(a.permitted.token), data: "0x095ea7b3", spender: PERMIT2 } }, 412);
+    if (!approved.has(a.from.toLowerCase())) {
+      const approve = { to: getAddress(a.permitted.token), data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PERMIT2, BigInt(a.permitted.amount)] }), spender: PERMIT2, ...options.approval };
+      return json({ error: "Approve Permit2 to move your USDC, then pay again.", code: "permit2_allowance_required", approve }, 412);
+    }
     return { from: a.from, tx: `0x${"cd".repeat(32)}` };
   }
 

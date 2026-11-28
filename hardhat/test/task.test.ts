@@ -37,7 +37,7 @@ const elysiumOffer = (sapr: { amount: string; charged: string }) => ({
 // Stands in for Sapper's API. The status it returns also carries fields a public summary never has, to
 // prove the plugin prints none of them. `home: "elysium"` answers with the Elysium offer; `approve` refuses the
 // first Permit2 payment with the 412 a missing approval gets.
-function api(result: Summary, opts: { refuse?: [number, string]; price?: string; home?: "elysium"; sapr?: { amount: string; charged: string }; approve?: boolean } = {}) {
+function api(result: Summary, opts: { refuse?: [number, string]; price?: string; home?: "elysium"; sapr?: { amount: string; charged: string }; approve?: boolean | string } = {}) {
   const calls: Call[] = [];
   let approvals = opts.approve ? 1 : 0;
   const homeId = opts.home === "elysium" ? 99901 : 4663;
@@ -60,7 +60,8 @@ function api(result: Summary, opts: { refuse?: [number, string]; price?: string;
       return Response.json({ x402Version: 1, accepts: [{ scheme: "exact", network: "eip155:4663", maxAmountRequired: opts.price ?? "25000000", payTo: PAY_TO, asset: USDG, resource: "/preflight", extra: { name: "Global Dollar", version: "1" } }] }, { status: 402 });
     }
     if (call.path === "/preflight" && headers["payment-signature"] && approvals-- > 0) {
-      return Response.json({ error: "Approve Permit2 to move USDC from your wallet first, then pay again.", code: "permit2_allowance_required", approve: { to: USDC_ELYSIUM, data: "0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba30000000000000000000000000000000000000000000000000000000001312d00", spender: "0x000000000022D473030F116dDEE9F6B43aC78BA3" } }, { status: 412 });
+      const data = typeof opts.approve === "string" ? opts.approve : "0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba300000000000000000000000000000000000000000000000000000000017d7840";
+      return Response.json({ error: "Approve Permit2 to move USDC from your wallet first, then pay again.", code: "permit2_allowance_required", approve: { to: USDC_ELYSIUM, data, spender: "0x000000000022D473030F116dDEE9F6B43aC78BA3" } }, { status: 412 });
     }
     if (call.path === "/preflight") return Response.json({ id: ID, status: "queued", chainId: homeId, chain: homeName, forkBlock: 124316004, contracts: ["Vault"], poll: `/preflight/${ID}`, report: REPORT }, { status: 202 });
     if (call.path === `/preflight/${ID}`) {
@@ -230,6 +231,18 @@ describe("npx hardhat sapper", () => {
     assert.match(out, new RegExp(`to {4}${USDC_ELYSIUM}`));
     assert.match(out, /data {2}0x095ea7b3/);
     assert.equal(stub.calls.filter((c) => c.path === `/preflight/${ID}`).length, 0);
+  });
+
+  it("refuses an approval that is not Permit2 for exactly the run's price, and prints no transaction", async () => {
+    process.env.SAPPER_PAYER_KEY = KEY;
+    const unlimited = `0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3${"f".repeat(64)}`;
+    for (const approvePermit2 of [false, true]) {
+      lines = [];
+      const stub = api({ status: "passed", findings: {} }, { home: "elysium", approve: unlimited });
+      assert.equal((await run({ approvePermit2 }, stub)).success, false);
+      assert.match(printed(), /Not started\. Sapper asked this wallet to send a transaction other than the Permit2 approval of exactly this payment, so nothing was sent\./);
+      assert.ok(!printed().includes(unlimited.slice(10)));
+    }
   });
 
   it("pays with the payer's scan time by signing the check's challenge", async () => {

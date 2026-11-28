@@ -1,4 +1,4 @@
-import { getAddress, toHex, type Address, type Hex, type LocalAccount } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress, toHex, type Address, type Hex, type LocalAccount } from "viem";
 
 // Paying for one run from the door's x402 offer with a local EVM key, as the MCP helper (sapper-sdk, mcp/lib/pay.mjs)
 // pays for a one-off scan: an EIP-3009 authorization on Base or on the home chain's own lane, or a Permit2 witness
@@ -136,6 +136,14 @@ export async function signPayment(account: TypedDataSigner, lane: Lane, resource
     },
   });
   return { ...base, payload: { signature, permit2Authorization } };
+}
+
+// The one transaction a Permit2 lane may ask a payer to send first: approving Permit2 for exactly the lane's amount of
+// its token, on its chain, with no value. Anything else Sapper asks for is refused before it reaches the wallet.
+export function checkApproval(lane: Lane, tx: { chainId: number; to: string; data: string; value?: unknown }) {
+  const exact = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PERMIT2, BigInt(lane.amount)] });
+  const ok = tx.chainId === chainIdOf(lane) && tx.to.toLowerCase() === lane.asset.toLowerCase() && tx.data.toLowerCase() === exact && tx.value === undefined;
+  if (!ok) throw new RangeError("Sapper asked this wallet to send a transaction other than the Permit2 approval of exactly this payment, so nothing was sent.");
 }
 
 const encode = (v: unknown) => toBase64(JSON.stringify(v));

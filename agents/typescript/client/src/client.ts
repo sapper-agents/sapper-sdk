@@ -1,6 +1,6 @@
 import sodium from "libsodium-wrappers";
-import { createPublicClient, createWalletClient, getAddress, http, isAddress, keccak256, recoverTypedDataAddress, toBytes, type Address, type Hex, type LocalAccount, type TypedDataDefinition } from "viem";
-import { chainIdOf, costOf, kindOf, laneText, paymentHeaders, pickLane, readOffer, signPayment, type Lane, type LaneKind, type Offer, type Payment, type TypedDataSigner } from "./pay.js";
+import { createPublicClient, createWalletClient, defineChain, getAddress, http, isAddress, keccak256, recoverTypedDataAddress, toBytes, type Address, type Hex, type LocalAccount, type TypedDataDefinition } from "viem";
+import { chainIdOf, checkApproval, costOf, kindOf, laneText, paymentHeaders, pickLane, readOffer, signPayment, type Lane, type LaneKind, type Offer, type Payment, type TypedDataSigner } from "./pay.js";
 
 export { LANE_KINDS, type Lane, type LaneKind, type Offer } from "./pay.js";
 
@@ -39,9 +39,12 @@ export function signerFromAccount(account: LocalAccount | Pick<LocalAccount, "ad
       const rpc = rpcs[tx.chainId];
       if (!rpc) throw new SapperError("approval_needed", `Give signerFromAccount an RPC endpoint for chain ${tx.chainId} (rpcUrls) to send the Permit2 approval. Nothing was charged.`);
       if (!("signTransaction" in account)) throw new SapperError("unsupported_wallet", "This account cannot send transactions. Send the Permit2 approval from the wallet itself.");
-      const wallet = createWalletClient({ account, transport: http(rpc) });
-      const hash = await wallet.sendTransaction({ to: tx.to, data: tx.data, chain: null });
-      const receipt = await createPublicClient({ transport: http(rpc) }).waitForTransactionReceipt({ hash });
+      const chain = defineChain({ id: tx.chainId, name: KNOWN[tx.chainId] ?? `Chain ${tx.chainId}`, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+      const pub = createPublicClient({ chain, transport: http(rpc) });
+      const served = await pub.getChainId();
+      if (served !== tx.chainId) throw new SapperError("approval_needed", `The RPC endpoint for chain ${tx.chainId} serves chain ${served}, so the Permit2 approval was not sent. Nothing was charged.`);
+      const hash = await createWalletClient({ account, chain, transport: http(rpc) }).sendTransaction({ to: tx.to, data: tx.data });
+      const receipt = await pub.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new SapperError("payment_refused", `The Permit2 approval ${hash} reverted. Nothing was charged.`);
       return hash;
     },
@@ -359,6 +362,11 @@ export class SapperClient {
     for (;;) {
       const res = await post(paymentHeaders(payment));
       if (res.status === 412 && res.body?.approve) {
+        try {
+          checkApproval(lane.lane, { ...res.body.approve, chainId: lane.chainId });
+        } catch (err) {
+          throw new SapperError("payment_refused", (err as Error).message, 412);
+        }
         const approve: Approval = { chainId: lane.chainId, to: getAddress(res.body.approve.to), data: res.body.approve.data };
         if (!options.approve || !signer.sendTransaction || approved) {
           const how = signer.sendTransaction && !approved ? " Or scan again with approve: true to send it from this wallet." : "";

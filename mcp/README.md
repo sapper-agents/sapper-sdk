@@ -50,7 +50,7 @@ The report holds the reproduction, the measured impact and a suggested patch. On
 | `home` | the home chain's own asset, where it supports EIP-3009 | an EIP-3009 authorization |
 | `scan-time` | scan time accrued from holding $SAPR | no payment |
 
-A Permit2 lane needs one approval of Permit2 for the token before the first payment. `scan` prints that transaction; `scan --approve` sends it from the same wallet and then pays. A Solana wallet pays the Solana lane with a stock x402 SVM client.
+A Permit2 lane needs one approval of Permit2 for the token before the first payment. `scan` prints that transaction; `scan --approve` sends it from the same wallet, on the lane's chain, and then pays. The helper sends only an approval of Permit2 for exactly the payment's amount and refuses anything else. A Solana wallet pays the Solana lane with a stock x402 SVM client.
 
 If you would rather let your assistant start the scan, run `npx @sapper-agents/mcp prepare 0xYourContract` and paste the printed arguments into the chat. The payment inside them moves to Sapper once, when the scan starts.
 

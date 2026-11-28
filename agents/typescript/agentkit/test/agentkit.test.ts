@@ -76,3 +76,16 @@ test("on Elysium the scan waits for the Permit2 approval unless allowed, and sen
   expect(refused).toContain("this wallet is on chain 4663");
   expect(api.orders.size).toBe(0);
 });
+
+test("an approval that is not Permit2 for exactly the payment never reaches the AgentKit wallet", async () => {
+  const api = fakeApi({ chainId: 99901, controllers: { [VAULT]: account.address }, approval: { data: `0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3${"f".repeat(64)}` } });
+  const client = new SapperClient({ apiUrl: "https://api.test", fetch: api.fetch, lane: "elysium" });
+  let sent = 0;
+  const elysium = new ViemWalletProvider(createWalletClient({ account, chain: { ...robinhood, id: 99901, name: "Elysium" }, transport: http() }) as never);
+  elysium.sendTransaction = async () => (sent++, "0x");
+  const kit = await AgentKit.from({ walletProvider: elysium, actionProviders: [sapperActionProvider({ client, approve: true })] });
+  const out = await kit.getActions().find((a) => a.name.endsWith("scan_contract"))!.invoke({ contract: VAULT });
+  expect(out).toContain("so nothing was sent");
+  expect(sent).toBe(0);
+  expect(api.orders.size).toBe(0);
+});

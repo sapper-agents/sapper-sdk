@@ -1,4 +1,4 @@
-import { getAddress, toHex } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress, toHex } from "viem";
 
 export const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
 export const X402_PERMIT2_PROXY = "0x402085c248EeA27D92E8b30b2C58ed07f9E20001";
@@ -49,6 +49,17 @@ export function pickLane(offer, wanted) {
   if (lane) return lane;
   const have = signable.map(kindOf).join(", ") || "none";
   throw new Error(wanted ? `Sapper does not offer the ${wanted} lane right now. Lanes this helper can pay: ${have}.` : "Sapper offered no lane this helper can pay with an EVM key.");
+}
+
+// The run's price in micro-dollars: the lane's amount for USDC and USDG (six decimals), the quote's value for $SAPR.
+export const costOf = (lane) => BigInt(lane.extra?.quote?.charged ?? lane.amount);
+
+// The one transaction a Permit2 lane may ask a payer to send first: approving Permit2 for exactly the lane's amount of
+// its token, on its chain, with no value. Anything else Sapper asks for is refused before it reaches the wallet.
+export function checkApproval(lane, tx) {
+  const exact = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PERMIT2, BigInt(lane.amount)] });
+  const ok = tx.chainId === chainIdOf(lane) && String(tx.to).toLowerCase() === lane.asset.toLowerCase() && String(tx.data).toLowerCase() === exact && tx.value === undefined;
+  if (!ok) throw new Error("Sapper asked this wallet to send a transaction other than the Permit2 approval of exactly this payment, so nothing was sent.");
 }
 
 // A v2 PaymentPayload for one lane: an EIP-3009 authorization, or a Permit2 witness transfer to the x402 proxy.

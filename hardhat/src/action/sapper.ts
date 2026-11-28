@@ -1,7 +1,7 @@
-import { createPublicClient, createWalletClient, getAddress, http, keccak256, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, getAddress, http, keccak256, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sealedBoxPublicKey } from "./disclosure";
-import { chainIdOf, costOf, laneText, paymentHeaders, pickLane, preflightMessage, readOffer, signPayment, type Lane, type LaneKind } from "./pay";
+import { chainIdOf, checkApproval, costOf, laneText, paymentHeaders, pickLane, preflightMessage, readOffer, signPayment, type Lane, type LaneKind } from "./pay";
 import { FINISHED, type Preflight } from "./render";
 
 type Fetch = typeof fetch;
@@ -104,6 +104,11 @@ export class Sapper {
       let paid = await this.send("/preflight", { method: "POST", headers: paymentHeaders(payment), body: payload });
       if (paid.res.status === 412 && paid.body.approve) {
         const tx = paid.body.approve as { to: Address; data: Hex };
+        try {
+          checkApproval(lane, { ...tx, chainId: chainIdOf(lane) });
+        } catch (err) {
+          throw new Refused((err as Error).message, 412);
+        }
         const approve = { to: getAddress(tx.to), data: tx.data, chainId: chainIdOf(lane) };
         if (!auth.approve) throw new NeedsApproval(`${String(paid.body.error ?? "This lane needs a Permit2 approval first.")} Nothing was charged.`, approve);
         await this.sendApproval(auth.paymentKey, approve, auth.approve.rpc);
@@ -131,9 +136,12 @@ export class Sapper {
 
   private async sendApproval(key: Hex, tx: { to: Address; data: Hex; chainId: number }, rpc = RPC[tx.chainId]) {
     if (!rpc) throw new Refused(`Give an RPC endpoint for chain ${tx.chainId} to send the Permit2 approval. Nothing was charged.`, 412);
-    const wallet = createWalletClient({ account: privateKeyToAccount(key), transport: http(rpc) });
-    const hash = await wallet.sendTransaction({ to: tx.to, data: tx.data, chain: null });
-    const receipt = await createPublicClient({ transport: http(rpc) }).waitForTransactionReceipt({ hash });
+    const chain = defineChain({ id: tx.chainId, name: KNOWN[tx.chainId] ?? `chain ${tx.chainId}`, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+    const pub = createPublicClient({ chain, transport: http(rpc) });
+    const served = await pub.getChainId();
+    if (served !== tx.chainId) throw new Refused(`The RPC endpoint for chain ${tx.chainId} serves chain ${served}, so the Permit2 approval was not sent. Nothing was charged.`, 412);
+    const hash = await createWalletClient({ account: privateKeyToAccount(key), chain, transport: http(rpc) }).sendTransaction({ to: tx.to, data: tx.data });
+    const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Refused(`The Permit2 approval ${hash} reverted. Nothing was charged.`, 412);
   }
 

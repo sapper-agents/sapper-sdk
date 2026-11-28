@@ -49,7 +49,7 @@ The control proof is a signature over a one-time challenge from Sapper, so no pa
 | `sapr` | $SAPR on Elysium at its quoted discount, by a Permit2 signature |
 | `home` | The settlement asset on the chain Sapper settles on, where that asset takes EIP-3009 |
 
-A Permit2 lane needs one approval of the token to Permit2 the first time. `scan` stops with `SapperError("approval_needed")` and the exact transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve: true` and the signer sends it, then pays. `signerFromAccount` sends on Elysium's public RPC; pass `rpcUrls` for another endpoint.
+A Permit2 lane needs one approval of the token to Permit2 the first time. `scan` stops with `SapperError("approval_needed")` and the exact transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve: true` and the signer sends it, then pays. The client accepts only an approval of Permit2 for exactly the payment's amount, and `signerFromAccount` sends it only through an endpoint that serves the lane's chain: Elysium's public RPC, or the one you pass in `rpcUrls`.
 
 `pay: "scan-time"` pays with the scan time your wallet's $SAPR has built up instead of a transfer. Solana lanes are left to a stock x402 client with a Solana wallet.
 
