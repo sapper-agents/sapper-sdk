@@ -15,7 +15,7 @@ from eth_utils import keccak, to_checksum_address
 from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, SealedBox
 
-from .pay import LANE_KINDS, approval, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
+from .pay import LANE_CHAINS, LANE_KINDS, approval, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
 
 DEFAULT_API_URL = "https://api.sapperagents.com"
 #: $25 in micro-dollars, the one-off scan price. A lane that costs more is refused before anything is signed.
@@ -351,7 +351,10 @@ class SapperClient:
 
     def _priced(self, offer: dict[str, Any]) -> ScanQuote:
         home, name = self.home(), self._chain_name()
-        lanes = [PaymentLane(kind=kind_of(l) or "", network=l["network"], chain_id=chain_id_of(l), label=lane_text(l, name), cost=cost_of(l), lane=l) for l in offer.get("accepts") or [] if kind_of(l)]
+        # A lane on any other chain than its own is not one this client signs for.
+        chains = {**LANE_CHAINS, "home": home["chain_id"]}
+        signable = [(kind, l) for l in offer.get("accepts") or [] if (kind := kind_of(l)) and chain_id_of(l) == chains[kind]]
+        lanes = [PaymentLane(kind=kind, network=l["network"], chain_id=chain_id_of(l), label=lane_text(l, name), cost=cost_of(l), lane=l) for kind, l in signable]
         if not lanes:
             solana = " (a Solana wallet pays with a stock x402 client)" if offer.get("accepts") else ""
             raise SapperError("no_lane", f"Sapper offers no lane a local EVM wallet can pay right now{solana}. Nothing was signed.")
@@ -360,7 +363,7 @@ class SapperClient:
 
     def _pick(self, quote: ScanQuote, wanted: str | None) -> PaymentLane:
         try:
-            lane = pick_lane(quote.offer, wanted)
+            lane = pick_lane({"accepts": [l.lane for l in quote.lanes]}, wanted)
         except ValueError as err:
             raise SapperError("no_lane", f"{err} Nothing was signed.") from err
         picked = next(l for l in quote.lanes if l.lane is lane)

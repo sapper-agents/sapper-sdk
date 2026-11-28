@@ -21,6 +21,8 @@ BASE = "eip155:8453"
 
 LaneKind = Literal["base", "elysium", "sapr", "home"]
 LANE_KINDS: tuple[str, ...] = ("base", "elysium", "sapr", "home")
+#: The chain each lane pays on. The home lane pays on the chain Sapper settles on, read from the API.
+LANE_CHAINS = {"base": 8453, "elysium": 99901, "sapr": 99901}
 APPROVE_SELECTOR = "0x095ea7b3"
 
 EIP3009_TYPES = {

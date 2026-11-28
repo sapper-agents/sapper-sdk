@@ -96,6 +96,24 @@ def test_the_quote_names_each_lane_a_wallet_can_pay_in_sappers_order(owner):
     assert len(q.offer["accepts"]) == 4
 
 
+def test_lanes_on_any_chain_but_their_own_are_dropped(owner):
+    class Elsewhere(FakeApi):
+        def v2(self):
+            offer = super().v2()
+            moved = [{**l, "network": "eip155:1"} for l in offer["accepts"] if l["network"] == "eip155:99901"]
+            home = {**offer["accepts"][0], "network": "eip155:4663", "extra": {"name": "Global Dollar", "version": "1"}}
+            return {**offer, "accepts": [*moved, home, offer["accepts"][0]]}
+
+    api = Elsewhere(chain_id=99901, controllers={VAULT: owner.address})
+    client = SapperClient(api_url="https://api.test", http=api.client())
+    assert [(l.kind, l.chain_id) for l in client.quote().lanes] == [("base", 8453)]
+    for lane in ("elysium", "sapr", "home"):
+        with pytest.raises(SapperError) as e:
+            client.scan(VAULT, owner, lane=lane)
+        assert e.value.code == "no_lane" and "Lanes a payment key can pay: base." in str(e.value)
+    assert not posts(api)
+
+
 def test_on_robinhood_chain_a_paid_scan_signs_one_eip3009_payment_and_proves_control_by_the_challenge(owner, vectors):
     api, client = connect(owner)
     order = client.scan(VAULT, owner)
