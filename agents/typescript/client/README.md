@@ -40,7 +40,7 @@ if (result.found) {
 }
 ```
 
-The control proof is a signature over a one-time challenge from Sapper, so no payment detail is needed to prove you control the contract. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`:
+The control proof is a signature over a one-time challenge from Sapper, so no payment detail is needed to prove you control the contract. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. $SAPR pays only when you name it:
 
 | `lane` | Pays |
 | --- | --- |
@@ -53,7 +53,7 @@ A Permit2 lane needs one approval of the token to Permit2 the first time. `scan`
 
 `pay: "scan-time"` pays with the scan time your wallet's $SAPR has built up instead of a transfer. Solana lanes are left to a stock x402 client with a Solana wallet.
 
-Before signing anything, `scan` refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). A wallet that does not control the contract is refused before payment settles. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
+Before signing anything, `scan` refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most. A wallet that does not control the contract is refused before payment settles. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
 
 The report is sealed to a key derived from your wallet's signature, the same key the Sapper console and `@sapper-agents/mcp` use. Only that wallet opens it. `scanResult` returns found or not found and the severity; finding details never appear outside the sealed report.
 
@@ -81,7 +81,7 @@ Needs `@openai/agents` and `zod` 4. Without a signer the agent gets the free too
 | `apiUrl` | `https://api.sapperagents.com` | |
 | `chainId` | the chain Sapper settles on, read from the API | Chain checked by `status` when none is given |
 | `maxPrice` | `25_000_000n` | Highest price paid for one scan, in micro-dollars, whatever the lane |
-| `lane` | the first lane the wallet can sign | `base`, `elysium`, `sapr` or `home` |
+| `lane` | the first lane the wallet can sign, other than `sapr` | `base`, `elysium`, `sapr` or `home` |
 | `fetch` | `globalThis.fetch` | |
 
 Errors are `SapperError` with a stable `code` (`already_watched`, `not_controller`, `price_too_high`, `approval_needed`, `no_lane`, `no_scan_time`, `payment_refused`, `unsupported_wallet`, `wrong_key`, ...) and a message written for people and models.

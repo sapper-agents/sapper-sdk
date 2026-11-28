@@ -30,7 +30,7 @@ const elysiumOffer = (sapr: { amount: string; charged: string }) => ({
   resource: { url: "https://api.sapperagents.com/preflight", description: "Sapper pull request check", mimeType: "application/json" },
   accepts: [
     { scheme: "exact", network: "eip155:99901", amount: "25000000", asset: USDC_ELYSIUM, payTo: PAY_TO, maxTimeoutSeconds: 600, extra: { assetTransferMethod: "permit2", name: "USDC", version: "1" } },
-    { scheme: "exact", network: "eip155:99901", amount: sapr.amount, asset: SAPR, payTo: PAY_TO, maxTimeoutSeconds: 300, extra: { assetTransferMethod: "permit2", quote: { id: "q-1", charged: sapr.charged, decimals: 18, discountBps: 2000 } } },
+    { scheme: "exact", network: "eip155:99901", amount: sapr.amount, asset: SAPR, payTo: PAY_TO, maxTimeoutSeconds: 300, extra: { assetTransferMethod: "permit2", quote: { id: "q-1", charged: sapr.charged, amount: sapr.amount, decimals: 18, discountBps: 2000 } } },
   ],
 });
 

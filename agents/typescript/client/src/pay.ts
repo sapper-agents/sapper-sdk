@@ -8,6 +8,8 @@ import { encodeFunctionData, erc20Abi, getAddress, toHex, type Address, type Hex
 export const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
 export const X402_PERMIT2_PROXY = "0x402085c248EeA27D92E8b30b2C58ed07f9E20001";
 const BASE = "eip155:8453";
+// The longest a signed payment stays valid, whatever the lane asks for.
+const MAX_WINDOW_SECONDS = 900;
 
 export type Lane = { scheme: string; network: string; amount: string; asset: string; payTo: string; maxTimeoutSeconds?: number; extra?: Record<string, unknown> };
 export type Offer = { x402Version: number; resource?: { url: string; description?: string; mimeType?: string }; accepts: Lane[]; error?: string };
@@ -52,7 +54,7 @@ const permit2Types = {
 
 export { eip3009Types, permit2Types };
 
-const quoteOf = (lane: Lane) => lane.extra?.quote as { id: string; charged: string } | undefined;
+const quoteOf = (lane: Lane) => lane.extra?.quote as { id: string; charged: string; amount?: string } | undefined;
 
 export function kindOf(lane: Lane): LaneKind | null {
   if (lane.scheme !== "exact" || !lane.network.startsWith("eip155:")) return null;
@@ -70,12 +72,15 @@ export function readOffer(header: string | null, body: Record<string, unknown>):
   return { x402Version: 1, accepts: v1.map(({ maxAmountRequired, resource: _resource, ...l }) => ({ ...l, amount: maxAmountRequired })), ...(body.error ? { error: String(body.error) } : {}) };
 }
 
-// The first lane of the offer a key can pay, in the offer's order, or the one asked for.
+// The lane asked for, or else the first lane of the offer a key can pay, in the offer's order. $SAPR is priced by
+// Sapper's own quote, so it pays only when asked for by name, and only for the amount that quote names.
 export function pickLane(offer: Offer, wanted?: LaneKind) {
   const signable = offer.accepts.filter((l) => kindOf(l));
-  const lane = wanted ? signable.find((l) => kindOf(l) === wanted) : signable[0];
+  const lane = wanted ? signable.find((l) => kindOf(l) === wanted) : signable.find((l) => kindOf(l) !== "sapr");
+  if (lane && kindOf(lane) === "sapr" && quoteOf(lane)!.amount !== lane.amount) throw new RangeError("Sapper's $SAPR quote names a different amount than its lane asks for.");
   if (lane) return lane;
   const have = signable.map(kindOf).join(", ") || "none";
+  if (!wanted && have === "sapr") throw new RangeError("Sapper offers only $SAPR right now, which pays only when you choose the sapr lane.");
   throw new RangeError(wanted ? `Sapper does not offer the ${wanted} lane right now. Lanes a payment key can pay: ${have}.` : "Sapper offered no lane a payment key can pay. A CI token runs on your monthly compute budget or your scan time.");
 }
 
@@ -85,7 +90,7 @@ export const costOf = (lane: Lane) => BigInt(quoteOf(lane)?.charged ?? lane.amou
 const SYMBOLS: Record<string, string> = { "Global Dollar": "USDG", "USD Coin": "USDC", USDC: "USDC" };
 const units = (amount: bigint, decimals: number) => {
   const whole = amount / 10n ** BigInt(decimals);
-  const frac = (amount % 10n ** BigInt(decimals)).toString().padStart(decimals, "0").replace(/0+$/, "").slice(0, 6);
+  const frac = (amount % 10n ** BigInt(decimals)).toString().padStart(decimals, "0").slice(0, 6).replace(/0+$/, "");
   return `${whole.toLocaleString("en-US")}${frac ? `.${frac}` : ""}`;
 };
 
@@ -103,8 +108,9 @@ export async function signPayment(account: TypedDataSigner, lane: Lane, resource
   const chainId = chainIdOf(lane);
   const base = { x402Version: 2 as const, ...(resource ? { resource } : {}), accepted: lane };
   const kind = kindOf(lane);
+  const window = (fallback: number) => Math.min(lane.maxTimeoutSeconds ?? fallback, MAX_WINDOW_SECONDS);
   if (kind === "base" || kind === "home") {
-    const authorization = { from: account.address.toLowerCase() as Address, to: lane.payTo.toLowerCase() as Address, value: lane.amount, validAfter: String(now - 60), validBefore: String(now + (lane.maxTimeoutSeconds ?? 600)), nonce: toHex(crypto.getRandomValues(new Uint8Array(32))) };
+    const authorization = { from: account.address.toLowerCase() as Address, to: lane.payTo.toLowerCase() as Address, value: lane.amount, validAfter: String(now - 60), validBefore: String(now + window(600)), nonce: toHex(crypto.getRandomValues(new Uint8Array(32))) };
     const signature = await account.signTypedData({
       domain: { name: String(lane.extra?.name), version: String(lane.extra?.version), chainId, verifyingContract: getAddress(lane.asset) },
       types: eip3009Types,
@@ -119,7 +125,7 @@ export async function signPayment(account: TypedDataSigner, lane: Lane, resource
     permitted: { token: getAddress(lane.asset), amount: lane.amount },
     spender: X402_PERMIT2_PROXY,
     nonce,
-    deadline: String(now + (lane.maxTimeoutSeconds ?? 300)),
+    deadline: String(now + window(300)),
     // As the stock x402 client signs it: valid from the start, until the lane's timeout.
     witness: { to: getAddress(lane.payTo), validAfter: "0" },
   };

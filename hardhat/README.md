@@ -113,7 +113,7 @@ Contracts are built with the `production` build profile, the one Hardhat Ignitio
 | `failOn` | `--fail-on` | `high` | Exit with 1 on a confirmed finding at this severity or higher: `critical`, `high`, `medium`, `low` or `never`. |
 | `maxPrice` | `--max-price` | `25` | Most a run may cost when paying per run, in US dollars, whichever lane pays. |
 | `payWith` | `--pay-with` | `budget` with a token, `x402` with a key | `scan-time` pays from the scan time of the workspace (token) or the wallet (key). |
-| `lane` | `--lane` | first one offered | The lane a payer key pays on: `base`, `elysium`, `sapr` or `home`. |
+| `lane` | `--lane` | first one offered, other than `sapr` | The lane a payer key pays on: `base`, `elysium`, `sapr` or `home`. |
 | `approvePermit2` | `--approve-permit2` | `false` | Send the one Permit2 approval a lane on Elysium needs, then pay. |
 | `rpcUrl` | | `SAPPER_RPC_URL`, else the chain's public RPC | Endpoint for that approval. |
 | `chainId` | `--chain-id` | Sapper's home chain | The chain to deploy onto. |
@@ -139,7 +139,7 @@ sapper: { payerKey: configVariable("SAPPER_PAYER_KEY"), /* ... */ },
 SAPPER_PAYER_KEY=0x... npx hardhat sapper --max-price 25
 ```
 
-Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed by that wallet on the first lane Sapper offers that it can pay, or on the one `--lane` names:
+Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed by that wallet on the first lane Sapper offers that it can pay, or on the one `--lane` names. $SAPR pays only when `--lane sapr` names it; its `--max-price` is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names:
 
 | Lane | Pays with | Signed as |
 |---|---|---|
@@ -148,7 +148,7 @@ Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed b
 | `base` | USDC on Base | a transfer authorization |
 | `home` | the home chain's own lane, where its dollar token takes transfer authorizations | a transfer authorization |
 
-The payment settles only after your contracts deploy on the fork. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit2` sends it for you, on the lane's chain. The plugin accepts only an approval of Permit2 for exactly the run's price. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
+The payment settles only after your contracts deploy on the fork, and a signed payment is valid for 15 minutes at most. When a Permit2 lane has no approval yet, the task stops before anything is charged and prints the one approval transaction to send from the paying wallet; `--approve-permit2` sends it for you, on the lane's chain. The plugin accepts only an approval of Permit2 for exactly the run's price. The report is sealed to the paying wallet's disclosure key; sign in to the console with that wallet to open it. The key is never printed. Fund the wallet with what you expect to spend and nothing more.
 
 ## Paying with scan time
 

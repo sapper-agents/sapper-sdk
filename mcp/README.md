@@ -40,7 +40,7 @@ npx @sapper-agents/mcp open <order> --out report.json
 
 The report holds the reproduction, the measured impact and a suggested patch. Only your key opens it.
 
-`sapper_quote` lists the ways to pay, in Sapper's order. The helper pays with the first one it can sign, or the one `--lane` names:
+`sapper_quote` lists the ways to pay, in Sapper's order. The helper pays with the first one it can sign, or the one `--lane` names. $SAPR pays only when you name it:
 
 | `--lane` | Pays with | Signed as |
 | --- | --- | --- |
@@ -49,6 +49,8 @@ The report holds the reproduction, the measured impact and a suggested patch. On
 | `sapr` | $SAPR on Elysium, at the quote in the offer | a Permit2 signature |
 | `home` | the home chain's own asset, where it supports EIP-3009 | an EIP-3009 authorization |
 | `scan-time` | scan time accrued from holding $SAPR | no payment |
+
+`prepare` and `scan` refuse a lane that costs more than `--max-price`, $25 unless you set it, before anything is signed. On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most.
 
 A Permit2 lane needs one approval of Permit2 for the token before the first payment. `scan` prints that transaction; `scan --approve` sends it from the same wallet, on the lane's chain, and then pays. The helper sends only an approval of Permit2 for exactly the payment's amount and refuses anything else. A Solana wallet pays the Solana lane with a stock x402 SVM client.
 

@@ -53,6 +53,18 @@ function cli(args) {
   });
 }
 
+test("--max-price stops a dearer lane before anything is signed, and a v1 offer's price is read", async () => {
+  const { amount, ...v1 } = { ...usdc, amount: undefined, maxAmountRequired: "30000000" };
+  tools = { ...quote([v1]), ...challenge() };
+  const r = await cli(["prepare", TARGET]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /A scan costs \$30 on this lane, above --max-price \$25\. Nothing was signed\./);
+  assert.deepEqual(called, ["sapper_quote"]);
+  const paid = await cli(["prepare", TARGET, "--max-price", "30"]);
+  assert.equal(paid.code, 0, paid.stderr);
+  assert.equal(JSON.parse(paid.stdout).payment.accepted.amount, "30000000");
+});
+
 test("an approval other than Permit2 for exactly the payment is refused, with --approve too", async () => {
   const unlimited = `${approveExact.slice(0, 74)}${"f".repeat(64)}`;
   tools = { ...quote(), ...challenge(), sapper_scan: () => ({ isError: true, content: [{ type: "text", text: `Send one transaction to ${USDC} with data ${unlimited}.` }], structuredContent: { approve: { to: USDC, data: unlimited }, network: "eip155:99901" } }) };

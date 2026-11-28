@@ -9,7 +9,7 @@ import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSche
 import sodium from "libsodium-wrappers";
 import { createPublicClient, createWalletClient, defineChain, http, isAddress, keccak256, toBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { chainIdOf, checkApproval, pickLane, signPayment } from "../lib/pay.mjs";
+import { chainIdOf, checkApproval, costOf, pickLane, readOffer, signPayment } from "../lib/pay.mjs";
 
 const VERSION = "0.2.0";
 // Public endpoints for the one transaction a Permit2 lane may need first: the payer's approval of Permit2.
@@ -31,7 +31,10 @@ Options:
   --url <url>          MCP endpoint (default $SAPPER_MCP_URL or https://api.sapperagents.com/mcp)
   --lane <lane>        how to pay, for prepare and scan: base (USDC on Base), elysium (USDC on Elysium),
                        sapr ($SAPR on Elysium, at its quote), home (the home chain's EIP-3009 lane) or
-                       scan-time (scan time from holding $SAPR). Default: the first lane on offer this helper can pay
+                       scan-time (scan time from holding $SAPR). Default: the first lane on offer this helper can pay,
+                       except $SAPR, which pays only when named
+  --max-price <usd>    for prepare and scan: the most one scan may cost, in US dollars (default 25). On $SAPR
+                       it is checked against the dollar value of Sapper's quote
   --approve            for scan: if the lane needs a Permit2 approval first, send it from SAPPER_KEY's wallet
   --rpc <url>          RPC for that approval (default $SAPPER_RPC_URL, else the chain's public endpoint)
   --signature <0x..>   disclosure-key signature, instead of SAPPER_KEY, for key and open
@@ -44,7 +47,7 @@ A Solana wallet pays the Solana lane with a stock x402 SVM client instead.`;
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
-  options: { url: { type: "string" }, lane: { type: "string" }, approve: { type: "boolean" }, rpc: { type: "string" }, signature: { type: "string" }, rules: { type: "string" }, out: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } },
+  options: { url: { type: "string" }, lane: { type: "string" }, "max-price": { type: "string" }, approve: { type: "boolean" }, rpc: { type: "string" }, signature: { type: "string" }, rules: { type: "string" }, out: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } },
 });
 const url = new URL(opts.url ?? process.env.SAPPER_MCP_URL ?? "https://api.sapperagents.com/mcp");
 const [command, arg] = positionals;
@@ -73,6 +76,15 @@ async function call(client, name, args, meta) {
   return res;
 }
 
+// "25" or "$2.5" in US dollars to micro-dollars.
+function maxPrice() {
+  const m = /^\$?(\d+)(?:\.(\d{1,6}))?$/.exec((opts["max-price"] ?? "25").trim());
+  if (!m) die(`--max-price must be an amount in US dollars such as 25, got "${opts["max-price"]}".`);
+  return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
+}
+
+const dollars = (micro) => `$${(Number(micro) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
+
 async function disclosureKey() {
   await sodium.ready;
   const signature = opts.signature ?? (await account().signMessage({ message: DISCLOSURE_MESSAGE }));
@@ -87,17 +99,21 @@ async function prepare(client, contract) {
   if (opts.lane && !LANES.includes(opts.lane)) die(`--lane is one of ${LANES.join(", ")}.`);
   const me = account();
   const target = contract.toLowerCase();
-  const issued = (await call(client, "sapper_scan_challenge", { contract: target })).structuredContent;
+  const limit = maxPrice();
   const rules = opts.rules ? JSON.parse(await readFile(opts.rules, "utf8")) : undefined;
-  const args = { contract: target, controller: me.address, controlSignature: await me.signMessage({ message: issued.message }), challenge: issued.challenge, disclosureKey: (await disclosureKey()).publicKey, ...(rules ? { rules } : {}) };
-  if (opts.lane === "scan-time") return { args: { ...args, scanTime: true }, payment: null, paying: "one scan of your scan time" };
-  const quote = (await call(client, "sapper_quote", {})).structuredContent;
-  let lane;
-  try {
-    lane = pickLane(quote, opts.lane);
-  } catch (err) {
-    die(err.message);
+  let quote, lane;
+  if (opts.lane !== "scan-time") {
+    quote = readOffer((await call(client, "sapper_quote", {})).structuredContent);
+    try {
+      lane = pickLane(quote, opts.lane);
+    } catch (err) {
+      die(err.message);
+    }
+    if (costOf(lane) > limit) die(`A scan costs ${dollars(costOf(lane))} on this lane, above --max-price ${dollars(limit)}. Nothing was signed.`);
   }
+  const issued = (await call(client, "sapper_scan_challenge", { contract: target })).structuredContent;
+  const args = { contract: target, controller: me.address, controlSignature: await me.signMessage({ message: issued.message }), challenge: issued.challenge, disclosureKey: (await disclosureKey()).publicKey, ...(rules ? { rules } : {}) };
+  if (!lane) return { args: { ...args, scanTime: true }, payment: null, paying: "one scan of your scan time" };
   const { payment } = await signPayment(me, lane);
   return { args, payment, lane, paying: quote.ways?.[quote.accepts.indexOf(lane)] ?? `${lane.amount} on ${lane.network}` };
 }

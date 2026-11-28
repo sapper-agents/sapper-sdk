@@ -27,6 +27,8 @@ export type FakeOptions = {
   expireFirstQuote?: boolean;
   /** Fields that replace the Permit2 approval the door asks for, as a door that went wrong would. */
   approval?: { to?: string; data?: Hex; value?: string };
+  /** Lanes in place of the Elysium offer's, and the $SAPR lane's amount and quote. */
+  lanes?: (lanes: Record<string, unknown>[]) => Record<string, unknown>[];
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -48,17 +50,14 @@ export function fakeApi(options: FakeOptions = {}) {
 
   const homeLane = { scheme: "exact", network: "eip155:4663", maxAmountRequired: price.toString(), resource: "/scan", description: "One-off Sapper scan", mimeType: "application/json", payTo: TREASURY.toLowerCase(), maxTimeoutSeconds: 600, asset: ASSET.toLowerCase(), extra: { name: "Global Dollar", version: "1" } };
   const v2 = () => {
-    const quote = { id: `q-${++quoteSerial}`, charged: "20000000", decimals: 18, discountBps: 2000 };
-    return {
-      x402Version: 2,
-      resource: { url: "https://api.test/scan", description: "One-off Sapper scan", mimeType: "application/json" },
-      accepts: [
+    const quote = { id: `q-${++quoteSerial}`, charged: "20000000", amount: "5000000000000000000000000", decimals: 18, discountBps: 2000 };
+    const lanes = [
         { scheme: "exact", network: "eip155:8453", amount: price.toString(), asset: getAddress(USDC_BASE), payTo: getAddress(BASE_PAYEE), maxTimeoutSeconds: 600, extra: { name: "USD Coin", version: "2" } },
         { scheme: "exact", network: "eip155:99901", amount: price.toString(), asset: getAddress(ASSET), payTo: getAddress(TREASURY), maxTimeoutSeconds: 300, extra: { assetTransferMethod: "permit2", name: "USDC", version: "1" } },
         { scheme: "exact", network: "eip155:99901", amount: "5000000000000000000000000", asset: getAddress(SAPR), payTo: getAddress(TREASURY), maxTimeoutSeconds: 300, extra: { assetTransferMethod: "permit2", quote } },
         { scheme: "exact", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", amount: price.toString(), asset: "EPjFWdd5AufqSSqeM2qJxwqv9ZTLVpbjq9uNnTXu9WBQ", payTo: "F9s4v4sCurY7QbMNkqC26TmSQ1D6cCVbwsmkJoB68kgM", maxTimeoutSeconds: 600, extra: { feePayer: "F9s4v4sCurY7QbMNkqC26TmSQ1D6cCVbwsmkJoB68kgM" } },
-      ],
-    };
+    ];
+    return { x402Version: 2, resource: { url: "https://api.test/scan", description: "One-off Sapper scan", mimeType: "application/json" }, accepts: options.lanes ? options.lanes(lanes) : lanes };
   };
   const unpaid = () => ({ x402Version: 1, error: "Payment required for a one-off scan.", accepts: elysium ? [] : [homeLane] });
   const refuse = (error?: string) => (elysium ? json({ ...unpaid(), ...(error ? { error } : {}) }, 402, { "PAYMENT-REQUIRED": encode({ ...v2(), ...(error ? { error } : {}) }) }) : json({ ...unpaid(), ...(error ? { error } : {}) }, 402));

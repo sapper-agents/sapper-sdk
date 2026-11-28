@@ -3,6 +3,8 @@ import { encodeFunctionData, erc20Abi, getAddress, toHex } from "viem";
 export const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
 export const X402_PERMIT2_PROXY = "0x402085c248EeA27D92E8b30b2C58ed07f9E20001";
 const BASE = "eip155:8453";
+// The longest a signed payment stays valid, whatever the lane asks for.
+const MAX_WINDOW_SECONDS = 900;
 
 const eip3009Types = {
   TransferWithAuthorization: [
@@ -42,12 +44,18 @@ export function kindOf(lane) {
 
 export const chainIdOf = (lane) => Number(lane.network.split(":")[1]);
 
-// The first lane of the offer this helper can sign, in the offer's order, or the one --lane names.
+// An x402 v1 lane names its price maxAmountRequired; v2 calls it amount.
+export const readOffer = (offer) => ({ ...offer, accepts: (offer.accepts ?? []).map(({ maxAmountRequired, resource: _resource, ...l }) => (l.amount === undefined && maxAmountRequired !== undefined ? { ...l, amount: maxAmountRequired } : l)) });
+
+// The lane --lane names, or else the first lane of the offer this helper can sign, in the offer's order. $SAPR is
+// priced by Sapper's own quote, so it pays only when named, and only for the amount that quote names.
 export function pickLane(offer, wanted) {
   const signable = offer.accepts.filter((l) => kindOf(l));
-  const lane = wanted ? signable.find((l) => kindOf(l) === wanted) : signable[0];
+  const lane = wanted ? signable.find((l) => kindOf(l) === wanted) : signable.find((l) => kindOf(l) !== "sapr");
+  if (lane && kindOf(lane) === "sapr" && lane.extra.quote.amount !== lane.amount) throw new Error("Sapper's $SAPR quote names a different amount than its lane asks for. Nothing was signed.");
   if (lane) return lane;
   const have = signable.map(kindOf).join(", ") || "none";
+  if (!wanted && have === "sapr") throw new Error("Sapper offers only $SAPR right now, which pays only with --lane sapr.");
   throw new Error(wanted ? `Sapper does not offer the ${wanted} lane right now. Lanes this helper can pay: ${have}.` : "Sapper offered no lane this helper can pay with an EVM key.");
 }
 
@@ -66,8 +74,9 @@ export function checkApproval(lane, tx) {
 export async function signPayment(account, lane, now = Math.floor(Date.now() / 1000)) {
   const chainId = chainIdOf(lane);
   const accepted = { ...lane };
+  const window = (fallback) => Math.min(lane.maxTimeoutSeconds ?? fallback, MAX_WINDOW_SECONDS);
   if (kindOf(lane) === "base" || kindOf(lane) === "home") {
-    const authorization = { from: account.address, to: getAddress(lane.payTo), value: lane.amount, validAfter: String(now - 60), validBefore: String(now + (lane.maxTimeoutSeconds ?? 600)), nonce: toHex(crypto.getRandomValues(new Uint8Array(32))) };
+    const authorization = { from: account.address, to: getAddress(lane.payTo), value: lane.amount, validAfter: String(now - 60), validBefore: String(now + window(600)), nonce: toHex(crypto.getRandomValues(new Uint8Array(32))) };
     const signature = await account.signTypedData({
       domain: { name: lane.extra?.name, version: lane.extra?.version, chainId, verifyingContract: getAddress(lane.asset) },
       types: eip3009Types,
@@ -82,7 +91,7 @@ export async function signPayment(account, lane, now = Math.floor(Date.now() / 1
     permitted: { token: getAddress(lane.asset), amount: lane.amount },
     spender: X402_PERMIT2_PROXY,
     nonce,
-    deadline: String(now + (lane.maxTimeoutSeconds ?? 300)),
+    deadline: String(now + window(300)),
     witness: { to: getAddress(lane.payTo), validAfter: String(now - 600) },
   };
   const signature = await account.signTypedData({

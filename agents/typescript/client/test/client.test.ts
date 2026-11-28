@@ -249,3 +249,33 @@ test("signerFromAccount sends the approval only through an RPC that serves the l
     rpc.stop(true);
   }
 });
+
+test("$SAPR pays only when chosen, for the amount its quote names, and every lane's window is at most 15 minutes", async () => {
+  const saprFirst = (lanes: Record<string, unknown>[]) => [lanes[2]!, ...lanes.slice(0, 2)];
+  const first = elysium({ lanes: saprFirst });
+  expect(await first.client.scan({ contract: VAULT, signer })).toMatchObject({ paid: "25 USDC on Base" });
+  expect((await first.client.quote()).priceLabel).toBe("25 USDC on Base");
+
+  const only = elysium({ lanes: (l) => [l[2]!] });
+  const err = await only.client.scan({ contract: VAULT, signer }).catch((e) => e);
+  expect(err).toMatchObject({ code: "no_lane" });
+  expect(err.message).toContain("which pays only when you choose the sapr lane");
+
+  const misquoted = elysium({ approved: [owner.address], lanes: (l) => [{ ...l[2]!, amount: "6000000000000000000000000" }] }, { lane: "sapr" });
+  await expect(misquoted.client.scan({ contract: VAULT, signer })).rejects.toThrow("Sapper's $SAPR quote names a different amount than its lane asks for.");
+  expect(posts(misquoted.api)).toHaveLength(0);
+
+  const long = (lanes: Record<string, unknown>[]) => lanes.map((l) => ({ ...l, maxTimeoutSeconds: 86_400 }));
+  for (const lane of ["base", "elysium"] as const) {
+    const { api, client } = elysium({ approved: [owner.address], lanes: long }, { lane });
+    await client.scan({ contract: VAULT, signer });
+    const p = decode(posts(api).at(-1)!.headers["payment-signature"]!).payload;
+    const until = Number(p.authorization?.validBefore ?? p.permit2Authorization.deadline);
+    expect(until - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(900);
+  }
+});
+
+test("a $SAPR amount shows six decimals at most, without trailing zeros", async () => {
+  const { client } = elysium({ lanes: (l) => [{ ...l[2]!, amount: "1100000100000000000" }] });
+  expect((await client.quote()).lanes[0]!.label).toBe("1.1 $SAPR on Elysium (20 USDC of value)");
+});

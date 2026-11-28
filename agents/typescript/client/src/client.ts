@@ -286,7 +286,8 @@ export class SapperClient {
     const [home, name] = [await this.home(), await this.#chainName()];
     const lanes = offer.accepts.filter((l) => kindOf(l)).map((lane) => ({ kind: kindOf(lane)!, network: lane.network, chainId: chainIdOf(lane), label: laneText(lane, name), cost: costOf(lane), lane }));
     if (!lanes.length) throw new SapperError("no_lane", `Sapper offers no lane a local EVM wallet can pay right now${offer.accepts.length ? " (a Solana wallet pays with a stock x402 client)" : ""}. Nothing was signed.`);
-    return { chainId: home.chainId, chain: home.chain, price: lanes[0]!.cost, priceLabel: lanes[0]!.label, lanes, offer };
+    const usual = lanes.find((l) => l.kind !== "sapr") ?? lanes[0]!;
+    return { chainId: home.chainId, chain: home.chain, price: usual.cost, priceLabel: usual.label, lanes, offer };
   }
 
   /**
