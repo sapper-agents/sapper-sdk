@@ -62,6 +62,26 @@ export function pickLane(offer, wanted) {
 // The run's price in micro-dollars: the lane's amount for USDC and USDG (six decimals), the quote's value for $SAPR.
 export const costOf = (lane) => BigInt(lane.extra?.quote?.charged ?? lane.amount);
 
+const KNOWN = { 8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain" };
+export const chainName = (id) => KNOWN[id] ?? `chain ${id}`;
+
+const SYMBOLS = { "Global Dollar": "USDG", "USD Coin": "USDC", USDC: "USDC" };
+const units = (amount, decimals) => {
+  const whole = amount / 10n ** BigInt(decimals);
+  const frac = (amount % 10n ** BigInt(decimals)).toString().padStart(decimals, "0").slice(0, 6).replace(/0+$/, "");
+  return `${whole.toLocaleString("en-US")}${frac ? `.${frac}` : ""}`;
+};
+
+// What a lane's signature pays, in the token's own units: "25 USDC on Elysium", or "5,000,000 $SAPR on Elysium
+// (20 USDC of value)", as @sapper-agents/client words it.
+export function laneText(lane) {
+  const where = chainName(chainIdOf(lane));
+  const quote = lane.extra?.quote;
+  if (quote) return `${units(BigInt(lane.amount), quote.decimals ?? 18)} $SAPR on ${where} (${units(BigInt(quote.charged), 6)} USDC of value)`;
+  const symbol = SYMBOLS[String(lane.extra?.name ?? "")] ?? (lane.extra?.assetTransferMethod === "permit2" ? "USDC" : String(lane.extra?.name ?? "USDC"));
+  return `${units(BigInt(lane.amount), 6)} ${symbol} on ${where}`;
+}
+
 // The one transaction a Permit2 lane may ask a payer to send first: approving Permit2 for exactly the lane's amount of
 // its token, on its chain, with no value. Anything else Sapper asks for is refused before it reaches the wallet.
 export function checkApproval(lane, tx) {

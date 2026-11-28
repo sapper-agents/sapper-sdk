@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,7 +69,7 @@ test("--max-price stops a dearer lane before anything is signed, and a v1 offer'
   tools = { ...quote([v1]), ...challenge() };
   const r = await cli(["prepare", TARGET]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /A scan costs \$30 on this lane, above --max-price \$25\. Nothing was signed\./);
+  assert.equal(r.stderr, "A scan costs $30 (30 USDC on Elysium), above --max-price $25. Nothing was signed.\n");
   assert.deepEqual(called, ["sapper_quote"]);
   const paid = await cli(["prepare", TARGET, "--max-price", "30"]);
   assert.equal(paid.code, 0, paid.stderr);
@@ -108,4 +108,116 @@ test("a rules file is capped in size, --signature is checked, and --out is reada
   const r = await cli(["open", ORDER, "--out", out, "--signature", signature]);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(statSync(out).mode & 0o777, 0o600);
+});
+
+// The CLI as a user runs it: its own --url, and an environment of their choosing.
+function run(args, env = { SAPPER_KEY: KEY }) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [new URL("../bin/sapper-mcp.mjs", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH, ...env } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+  });
+}
+const oneLine = (r) => {
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr.trim().split("\n").length, 1, r.stderr);
+  assert.doesNotMatch(r.stderr, /node:internal|\n\s+at /);
+  return r.stderr.trim();
+};
+
+test("a mistake on the command line gets one line and exit 1, with no stack", async () => {
+  const dead = ["--url", "http://127.0.0.1:9/mcp"];
+  for (const [args, said] of [
+    [["--bogus"], "Unknown option --bogus. Run sapper-mcp --help for the options."],
+    [["prepare", TARGET, "--url"], "--url needs a value."],
+    [["prepare", TARGET, "--max-price", "-5"], "--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25."],
+    [["prepare", TARGET, "--max-price=-5", ...dead], '--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25, got "-5".'],
+    [["prepare", TARGET, "--max-price", "25000000", ...dead], '--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25, got "25000000".'],
+    [["scan", TARGET, "--approve=yes", ...dead], "--approve takes no value."],
+    [["prepare", TARGET, "--rules", "/nonexistent/rules.json", ...dead], "No rules file at /nonexistent/rules.json."],
+    [["prepare", TARGET, "--url", "not a url"], "--url must be an http or https URL."],
+    [["scan", TARGET, "--rpc", "ftp://u:SECRETRPCKEY444@rpc.test", ...dead], "--rpc must be an http or https URL."],
+  ]) {
+    assert.equal(oneLine(await run(args)), said);
+  }
+});
+
+test("the command, its argument and SAPPER_KEY are checked before anything is sent", async () => {
+  const dead = ["--url", "http://127.0.0.1:9/mcp"];
+  const flipped = `0x5Fbdb2315678afecb367f032d93f642f64180aa3`;
+  for (const [args, env, said] of [
+    [["frobnicate"], undefined, 'Unknown command "frobnicate". Run sapper-mcp --help for the commands.'],
+    [["prepare", "0x12"], undefined, "Give the address of the contract to scan: sapper-mcp prepare 0x..."],
+    [["scan", flipped], undefined, `${flipped} fails its EIP-55 checksum: the case of its letters does not match, so a character may be mistyped. Check it, or write it in lowercase.`],
+    [["status", "../chains"], undefined, "Give the scan order id: sapper-mcp status <order>."],
+    [["prepare", TARGET], {}, "Set SAPPER_KEY to the private key of the wallet that pays and controls the contract."],
+    [["prepare", TARGET], { SAPPER_KEY: "0x12" }, "SAPPER_KEY is not a private key: it needs 64 hex characters, with or without 0x."],
+    [["prepare", TARGET], { SAPPER_KEY: `0x${"f".repeat(64)}` }, "SAPPER_KEY is not a private key an Ethereum account can have."],
+    [["key"], { SAPPER_KEY: "0".repeat(64) }, "SAPPER_KEY is not a private key an Ethereum account can have."],
+    [["open", ORDER], {}, "Set SAPPER_KEY to the private key of the wallet that pays and controls the contract."],
+  ]) {
+    const r = await run([...args, ...dead], env);
+    assert.equal(oneLine(r), said);
+    assert.ok(!r.stderr.includes(BigInt(`0x${"f".repeat(64)}`).toString()));
+  }
+  // A key without 0x works, and the key command needs no network.
+  assert.equal((await run(["key", ...dead], { SAPPER_KEY: KEY.slice(2) })).code, 0);
+});
+
+test("an MCP endpoint that answers 404 is not open yet, said in one line", async () => {
+  const closed = createServer((req, res) => res.writeHead(404, { "content-type": "text/plain" }).end("404 Not Found"));
+  await new Promise((ok) => closed.listen(0, "127.0.0.1", ok));
+  const at = `http://127.0.0.1:${closed.address().port}`;
+  try {
+    for (const args of [["status", ORDER], []]) {
+      const r = await run([...args, "--url", `${at}/mcp?key=SECRETKEY123`]);
+      assert.equal(oneLine(r), `The MCP server at ${at} is not open yet. This part of Sapper's API opens with the Elysium release.`);
+    }
+  } finally {
+    closed.close();
+  }
+});
+
+test("prepare checks the rules as the client does, and names what the payment authorizes in the token's units", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sapper-mcp-"));
+  const vectors = JSON.parse(readFileSync(new URL("../../agents/rule-vectors.json", import.meta.url), "utf8"));
+  const file = join(dir, "rules.json");
+  for (const { rules, said } of vectors.refused.slice(0, 4)) {
+    writeFileSync(file, JSON.stringify(rules));
+    tools = { ...quote(), ...challenge() };
+    assert.equal(oneLine(await cli(["prepare", TARGET, "--rules", file])), `${file}: ${said}`);
+    assert.deepEqual(called, []);
+  }
+  const { rules, sent } = vectors.accepted[1];
+  writeFileSync(file, JSON.stringify(rules));
+  const sapr = { ...usdc, amount: "5000000000000000000000000", asset: "0x00000000000000000000000000000000000005a9", extra: { assetTransferMethod: "permit2", quote: { id: "q-1", charged: "20000000", amount: "5000000000000000000000000", decimals: 18 } } };
+  tools = { ...quote([usdc, sapr]), ...challenge() };
+  const r = await cli(["prepare", TARGET, "--rules", file]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).rules, sent);
+  assert.equal(r.stderr, "The payment authorizes 25 USDC on Elysium to Sapper. It moves only when Sapper starts the scan, and only once.\n");
+  const named = await cli(["prepare", TARGET, "--lane", "sapr"]);
+  assert.match(named.stderr, /^The payment authorizes 5,000,000 \$SAPR on Elysium \(20 USDC of value\) to Sapper\./);
+});
+
+test("an approval through a failing RPC names the chain, never the RPC URL", async () => {
+  const SECRET = "SECRETRPCKEY444";
+  const rpc = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const call = JSON.parse(Buffer.concat(chunks).toString());
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: call.id, result: call.method === "eth_chainId" ? "0x1" : null }));
+  });
+  await new Promise((ok) => rpc.listen(0, "127.0.0.1", ok));
+  tools = { ...quote(), ...challenge(), sapper_scan: () => ({ isError: true, content: [{ type: "text", text: "Approve Permit2 first." }], structuredContent: { approve: { to: USDC, data: approveExact }, network: "eip155:99901" } }) };
+  try {
+    for (const [at, said] of [
+      [`http://127.0.0.1:1/v2/${SECRET}`, "The RPC endpoint for Elysium did not answer, so the approval was not sent: HTTP request failed. Nothing was charged."],
+      [`http://127.0.0.1:${rpc.address().port}/v2/${SECRET}`, "The RPC endpoint for Elysium serves chain 1, and the approval belongs on Elysium. Nothing was sent."],
+    ]) {
+      const r = await cli(["scan", TARGET, "--approve", "--rpc", at]);
+      assert.equal(oneLine(r), said);
+      assert.ok(!r.stderr.includes(SECRET));
+    }
+  } finally {
+    rpc.close();
+  }
 });
