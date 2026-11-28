@@ -6,13 +6,17 @@ The plugin builds your project and sends the compiled contracts to Sapper. Sappe
 
 Your terminal shows the outcome and how many confirmed findings there are at each severity, with a link to the run. The details never print: the report is sealed to your disclosure key and opens in the [Sapper console](https://sapperagents.com/dashboard).
 
-Works with Hardhat 3.8 or later.
+## Install
 
-**Availability.** The preflight API this plugin calls, and the console's CI tokens, open with Sapper's Elysium release. Until then the task prints a notice that preflight checks are not open yet and exits with 0.
+In a Hardhat 3.8 or later project, on Node 22.10 or later:
 
-## Install from a clone
+```sh
+npm install --save-dev @sapper-agents/hardhat-sapper
+```
 
-The plugin is not on npm yet. Pack it from this repository with Node 22.10 or later and [Bun](https://bun.sh), which builds it:
+### From a clone
+
+To build the plugin yourself, pack it from this repository. Packing needs [Bun](https://bun.sh):
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -86,7 +90,7 @@ The report is sealed to your disclosure key. Open it in the Sapper console:
 This check fails on High or higher.
 ```
 
-The command exits with 1 when a confirmed finding reaches the `failOn` severity (High by default) or when Sapper refuses the request, so it can gate a CI job. A pass, a check that stops before a result, or a run while preflight checks are not open yet exits with 0.
+The command exits with 1 when a confirmed finding reaches the `failOn` severity (High by default) or when Sapper refuses the request, so it can gate a CI job. A pass exits with 0, and so does a check that stops before a result, or one sent to an API that does not offer preflight checks.
 
 ## Describing the deployment
 
