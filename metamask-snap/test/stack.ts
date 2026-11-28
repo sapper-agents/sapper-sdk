@@ -44,9 +44,9 @@ const ELYSIUM = 99901;
 // Where DeployElysium.s.sol expects Elysium's USDC and Safe's proxy factory.
 const ELYSIUM_USDC = '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65';
 const SAFE_FACTORY = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67';
-// A local Elysium starts near the real chain's height (11.9M blocks on 2026-11-28). Sapper's admin key
-// will have sent other transactions there before the suite; forty stand in for them, which also keeps the
-// local addresses clear of the ones the same key produced on Robinhood Chain.
+// A local Elysium starts near the real chain's height (11.9M blocks on 2026-11-28). A fresh deployment
+// starts the admin key at nonce forty, which keeps its addresses clear of the recorded ones: the same key
+// created the suite at the same nonces on both chains, so both records name the same addresses.
 const LOCAL_ELYSIUM_GENESIS = 12_000_000;
 const LOCAL_ADMIN_NONCE = 40;
 
@@ -647,9 +647,9 @@ export async function startStack(): Promise<Stack> {
 
 /**
  * Deploys the suite on a fresh local Elysium, as the account that deployed Sapper on Robinhood Chain,
- * and writes the deployment files the scripts produced into `out`, for a build of the Snap before the
- * real 99901.json exists. The chain is stopped afterwards; startStack deploys the same suite again at
- * the same addresses.
+ * and writes the deployment files the scripts produced into `out`, for a build of the Snap against a
+ * deployment other than the recorded one. The chain is stopped afterwards; startStack deploys the same
+ * suite again at the same addresses.
  */
 export async function writeLocalDeployment(out: string) {
   const { deployer } = record(join(CONTRACTS, 'deployments', '4663.json'));
