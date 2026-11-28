@@ -1,24 +1,23 @@
 """A real LangChain agent on Claude with the Sapper toolkit. Needs ANTHROPIC_API_KEY; one run costs a few cents."""
 
-import json
-
 from eth_account import Account
 from langchain.agents import create_agent
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, ToolMessage
 
-from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, reply, title
+from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, chain_of, reply, title
 from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
 
 PRICE = {"input": 4.00, "output": 20.00}  # claude-opus-5-5, USD per million tokens
 
-wallet = signer_from_account(Account.from_key(KEY), {CHAIN_ID: RPC})
 client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
+chain_id = chain_of(client)
+wallet = signer_from_account(Account.from_key(KEY), {chain_id: RPC} if RPC else None)
 agent = create_agent(
     model=ChatAnthropic(model="claude-opus-5-5", max_tokens=4096),
     tools=SapperToolkit(client=client, signer=wallet, approve=APPROVE).get_tools(),
     system_prompt=(
-        f"You manage a small team treasury. Your wallet is {wallet.address} on chain {CHAIN_ID}. "
+        f"You manage a small team treasury. Your wallet is {wallet.address} on chain {chain_id}. "
         "Check any contract with Sapper before moving funds into it. A Sapper scan takes about a minute; check its result at most four times."
     ),
 )
@@ -46,4 +45,3 @@ final = result["messages"][-1]
 print(f"\nclaude: {final.text if hasattr(final, 'text') else final.content}")
 cost = usage["input"] / 1e6 * PRICE["input"] + usage["output"] / 1e6 * PRICE["output"]
 print(f"\n\x1b[2m{usage['input']:,} input and {usage['output']:,} output tokens, about ${cost:.3f}\x1b[0m")
-print(json.dumps({"tokens": usage, "usd": round(cost, 4)}), file=open("/tmp/sapper-agent-tools/claude-usage.json", "w"))

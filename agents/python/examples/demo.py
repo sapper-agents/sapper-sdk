@@ -4,17 +4,21 @@ import json
 import os
 import time
 
-import httpx
+from sapper_agents import SapperClient
 
 API = os.environ.get("SAPPER_API_URL", "https://api.sapperagents.com")
-# The chain Sapper settles on, where one-off scans run, unless SAPPER_CHAIN_ID names another.
-CHAIN_ID = int(os.environ.get("SAPPER_CHAIN_ID") or httpx.get(f"{API}/chains").json()["settlement"])
+# Unset, the chain Sapper settles on, where one-off scans run, read from the API when the agent starts.
+CHAIN_ID = int(os.environ["SAPPER_CHAIN_ID"]) if os.environ.get("SAPPER_CHAIN_ID") else None
 LANE = os.environ.get("SAPPER_LANE")
 APPROVE = os.environ.get("SAPPER_APPROVE_PERMIT2") == "true"
-RPC = os.environ.get("RPC_URL", "http://127.0.0.1:8545")
+RPC = os.environ.get("RPC_URL")
 KEY = os.environ["AGENT_KEY"]
 WATCHED = os.environ["WATCHED"]
 OWN = os.environ["OWN"]
+
+
+def chain_of(client: SapperClient) -> int:
+    return CHAIN_ID or client.home()["chain_id"]
 
 
 def reserve_rule(vault: str) -> dict:
@@ -44,11 +48,14 @@ def reply(out: str) -> dict:
     return data
 
 
-def until(fn, done, every: float = 3):
+def until(fn, done, every: float = 3, timeout: float = 1200):
+    deadline = time.monotonic() + timeout
     while True:
         out = fn()
         if done(out):
             return out
+        if time.monotonic() > deadline:
+            raise SystemExit(f"No result within {timeout / 60:.0f} minutes. Follow the order later with the scan result tool.")
         time.sleep(every)
 
 

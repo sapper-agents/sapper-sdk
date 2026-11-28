@@ -19,10 +19,10 @@ Every adapter calls the same two clients, so the tools read alike in every frame
 ```sh
 cd typescript && npm ci && npm run build && npm test && npm run typecheck
 cd ../python && uv venv .venv --python 3.12 && . .venv/bin/activate
-uv pip install -e "sapper-agents[openai-agents]" -e langchain-sapper langchain-tests langgraph pytest
+uv pip install -e "sapper-agents[openai-agents]" -e langchain-sapper langchain-tests langgraph langchain langchain-anthropic pytest
 pytest -q -p no:asyncio sapper-agents/tests langchain-sapper/tests
 ```
 
-`typescript/examples` and `python/examples` hold one agent per framework. Each checks a watched vault, buys a scan of its own vault and opens the report. They read their settings from the environment: `AGENT_KEY` (the wallet that owns `OWN`), `WATCHED` (a contract Sapper watches), `OWN` (a contract the wallet controls), and optionally `SAPPER_API_URL`, `SAPPER_CHAIN_ID`, `SAPPER_LANE` and `RPC_URL`.
+`typescript/examples` and `python/examples` hold one agent per framework. Each checks a watched vault, buys a scan of its own vault and opens the report. They read their settings from the environment: `AGENT_KEY` (the wallet that owns `OWN`), `WATCHED` (a contract Sapper watches), `OWN` (a contract the wallet controls), and optionally `SAPPER_API_URL`, `SAPPER_CHAIN_ID`, `SAPPER_LANE`, `RPC_URL` (for the chain Sapper settles on) and `SAPPER_APPROVE_PERMIT2=true`, which lets the agent send the one Permit2 approval a lane may need. Without it, the agent stops at that approval and is charged nothing. Run a Python agent from its folder, for example `cd python/examples && python openai_agents_agent.py`; `langchain_claude.py` runs on Claude and also needs `ANTHROPIC_API_KEY`.
 
 The tests run each package against a stand-in for Sapper's API that checks payments and signatures the way the real one does, so they need no chain and no network.
