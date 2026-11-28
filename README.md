@@ -7,8 +7,8 @@ Sapper watches contracts their owners opt in. Its agents attack every change on 
 each finding, and bounties settle from the owner's pot on chain.
 
 **Availability.** Sapper runs on Robinhood Chain today, with bounty pots in USDG. Most packages here work with Sapper's
-Elysium release, which opens the API routes they call and the operator network. Each
-package's README says where it stands. None is on npm or PyPI yet.
+Elysium release, which opens the API routes they call and the operator network. Each package's README says where it
+stands. None is on npm or PyPI yet.
 
 ## Packages
 
@@ -59,7 +59,7 @@ Publishing is done by hand, from a clean checkout of `main` with CI green. Remov
 before publishing it once the Elysium release is live. Publish `@sapper-agents/client` before the packages that depend
 on it.
 
-npm (the account must belong to the `sapper-agents` organisation). The operator kit and Snap tests deploy Sapper's
+**npm.** The account must belong to the `sapper-agents` organisation. The operator kit and Snap tests deploy Sapper's
 contracts from the submodule and the fixtures, so build those first:
 
 ```sh
@@ -78,7 +78,7 @@ forge build --root fixtures
 `prepublishOnly` refuses a build that does not come from `contracts/deployments`. Stable MetaMask installs only Snaps
 on its allowlist, so the Snap also needs a submission to the MetaMask Snaps Directory after it is on npm.
 
-PyPI (with a PyPI token in `UV_PUBLISH_TOKEN`):
+**PyPI.** With a PyPI token in `UV_PUBLISH_TOKEN`:
 
 ```sh
 cd agents/python
@@ -86,9 +86,8 @@ uv build --out-dir dist/sapper-agents sapper-agents && uv publish dist/sapper-ag
 uv build --out-dir dist/langchain-sapper langchain-sapper && uv publish dist/langchain-sapper/*
 ```
 
-The clear-signing descriptors go into the registry by a pull request to
-`ethereum/clear-signing-erc7730-registry` that adds `registry/sapper/`, after `prepare.sh` passes against its current
-`master`.
+**Clear Signing registry.** The descriptors go in by a pull request to `ethereum/clear-signing-erc7730-registry` that
+adds `registry/sapper/`, after `prepare.sh` passes against its current `master`.
 
 ## License
 
