@@ -35,11 +35,11 @@ bun add @sapper-agents/plugin-sapper
 | `SAPPER_API_URL` | `https://api.sapperagents.com` | |
 | `SAPPER_CHAIN_ID` | the chain Sapper settles on | Chain checked by default |
 | `SAPPER_MAX_PRICE` | `25` | Highest price paid for one scan, in US dollars, whatever the lane |
-| `SAPPER_LANE` | the first lane the wallet can sign | `base`, `elysium`, `sapr` or `home` |
+| `SAPPER_LANE` | the first lane the wallet can sign, other than `sapr` | `base`, `elysium`, `sapr` or `home` |
 | `SAPPER_APPROVE_PERMIT2` | `false` | Let the agent send the one Permit2 approval a lane on Elysium needs the first time, for the exact amount. Off: the agent reports the transaction and charges nothing |
 | `SAPPER_RPC_URL`, `SAPPER_RPC_CHAIN_ID` | Elysium's public RPC, `99901` | Where that approval is sent |
 
-Put the key in the character's `secrets`. It stays in the agent's process; only signatures leave it. The plugin reads `SAPPER_PRIVATE_KEY` only, never another plugin's key, so paying is something you turn on.
+The plugin checks these when the agent starts, and a bad value stops it there with the setting's name. Put the key in the character's `secrets`. It stays in the agent's process; only signatures leave it. The plugin reads `SAPPER_PRIVATE_KEY` only, never another plugin's key, so paying is something you turn on.
 
 The scan action's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, it refuses a contract Sapper already watches and any price above the limit.
 

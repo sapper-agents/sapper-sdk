@@ -85,7 +85,7 @@
       },
       "SAPPER_LANE": {
         "type": "string",
-        "description": "The lane to pay on from Sapper's offer: base, elysium, sapr or home. Leave unset for the first one the wallet can sign.",
+        "description": "The lane to pay on from Sapper's offer: base, elysium, sapr or home. Leave unset for the first one the wallet can sign; $SAPR pays only when named.",
         "required": false
       },
       "SAPPER_APPROVE_PERMIT2": {

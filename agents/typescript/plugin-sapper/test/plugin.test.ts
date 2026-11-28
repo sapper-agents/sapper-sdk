@@ -76,3 +76,19 @@ test("the price cap is in US dollars, and the scan names the lane it paid", asyn
   const scan = await paying.action("SAPPER_SCAN_CONTRACT").handler(paying.runtime, paying.message(`scan ${VAULT}`), undefined, {}, paying.callback);
   expect(scan).toMatchObject({ success: true, data: { paid: "25 USDG on Robinhood Chain" } });
 });
+
+test("a bad setting stops the agent at startup, and the provider never throws", async () => {
+  for (const [key, value, said] of [
+    ["SAPPER_CHAIN_ID", "elysium", 'SAPPER_CHAIN_ID must be a chain id such as 99901, got "elysium".'],
+    ["SAPPER_LANE", "usdt", 'SAPPER_LANE must be one of base, elysium, sapr, home, got "usdt".'],
+    ["SAPPER_MAX_PRICE", "twenty", 'SAPPER_MAX_PRICE must be an amount in US dollars such as 25, got "twenty".'],
+    ["SAPPER_RPC_CHAIN_ID", "-1", 'SAPPER_RPC_CHAIN_ID must be a chain id such as 99901, got "-1".'],
+    ["SAPPER_PRIVATE_KEY", "0x1234", "SAPPER_PRIVATE_KEY must be a 0x-prefixed 32-byte hex private key."],
+  ]) {
+    await expect(agent(fakeApi(), { [key!]: value! })).rejects.toThrow(said);
+  }
+  // A setting changed to a bad value after startup leaves the context without Sapper's status.
+  const { runtime, message } = await agent(fakeApi());
+  runtime.setSetting("SAPPER_LANE", "usdt");
+  expect(await runtime.providers.find((p) => p.name === "SAPPER_WATCH_STATUS")!.get(runtime, message(`is ${VAULT} watched?`), {} as never)).toEqual({ text: "" });
+});

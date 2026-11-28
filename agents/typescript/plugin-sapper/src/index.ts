@@ -28,21 +28,36 @@ const setting = (runtime: IAgentRuntime, key: string) => {
   return v === null || v === undefined || v === "" ? undefined : String(v);
 };
 
+const chainIdSetting = (runtime: IAgentRuntime, key: string) => {
+  const raw = setting(runtime, key);
+  if (raw === undefined) return undefined;
+  const id = Number(raw);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`${key} must be a chain id such as 99901, got "${raw}".`);
+  return id;
+};
+
+// Every setting the plugin reads. `init` checks them, so a bad one stops the agent at startup with the setting's name.
+function settings(runtime: IAgentRuntime) {
+  const lane = setting(runtime, "SAPPER_LANE");
+  if (lane && !LANE_KINDS.includes(lane as LaneKind)) throw new Error(`SAPPER_LANE must be one of ${LANE_KINDS.join(", ")}, got "${lane}".`);
+  const maxPrice = setting(runtime, "SAPPER_MAX_PRICE");
+  let cap: bigint | undefined;
+  try {
+    cap = maxPrice ? dollarUnits(maxPrice) : undefined;
+  } catch {
+    throw new Error(`SAPPER_MAX_PRICE must be an amount in US dollars such as 25, got "${maxPrice}".`);
+  }
+  const key = setting(runtime, "SAPPER_PRIVATE_KEY");
+  if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error("SAPPER_PRIVATE_KEY must be a 0x-prefixed 32-byte hex private key.");
+  return { lane: lane as LaneKind | undefined, maxPrice: cap, chainId: chainIdSetting(runtime, "SAPPER_CHAIN_ID"), rpcChainId: chainIdSetting(runtime, "SAPPER_RPC_CHAIN_ID") ?? 99901, key: key as `0x${string}` | undefined };
+}
+
 const clients = new WeakMap<IAgentRuntime, SapperClient>();
 export function sapperClient(runtime: IAgentRuntime) {
   let client = clients.get(runtime);
   if (!client) {
-    const maxPrice = setting(runtime, "SAPPER_MAX_PRICE");
-    const chainId = setting(runtime, "SAPPER_CHAIN_ID");
-    const lane = setting(runtime, "SAPPER_LANE");
-    if (lane && !LANE_KINDS.includes(lane as LaneKind)) throw new SapperError("no_lane", `SAPPER_LANE must be one of ${LANE_KINDS.join(", ")}, got ${lane}.`);
-    client = new SapperClient({
-      apiUrl: setting(runtime, "SAPPER_API_URL") ?? DEFAULT_API_URL,
-      chainId: chainId ? Number(chainId) : undefined,
-      maxPrice: maxPrice ? dollarUnits(maxPrice) : undefined,
-      lane: lane as LaneKind | undefined,
-      fetch: (runtime.fetch as typeof fetch | null | undefined) ?? undefined,
-    });
+    const { chainId, maxPrice, lane } = settings(runtime);
+    client = new SapperClient({ apiUrl: setting(runtime, "SAPPER_API_URL") ?? DEFAULT_API_URL, chainId, maxPrice, lane, fetch: (runtime.fetch as typeof fetch | null | undefined) ?? undefined });
     clients.set(runtime, client);
   }
   return client;
@@ -50,12 +65,10 @@ export function sapperClient(runtime: IAgentRuntime) {
 
 /** The wallet that pays for scans. Only SAPPER_PRIVATE_KEY is read: paying is something the agent's owner turns on. */
 export function sapperSigner(runtime: IAgentRuntime): SapperSigner | null {
-  const key = setting(runtime, "SAPPER_PRIVATE_KEY");
+  const { key, rpcChainId } = settings(runtime);
   if (!key) return null;
-  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new SapperError("unsupported_wallet", "SAPPER_PRIVATE_KEY must be a 0x-prefixed 32-byte hex private key.");
   const rpc = setting(runtime, "SAPPER_RPC_URL");
-  const chainId = setting(runtime, "SAPPER_RPC_CHAIN_ID");
-  return signerFromAccount(privateKeyToAccount(key as `0x${string}`), rpc ? { rpcUrls: { [Number(chainId ?? 99901)]: rpc } } : {});
+  return signerFromAccount(privateKeyToAccount(key), rpc ? { rpcUrls: { [rpcChainId]: rpc } } : {});
 }
 
 const param = (options: unknown, name: string) => {
@@ -168,7 +181,12 @@ export const watchStatusProvider: Provider = {
   get: async (runtime, message) => {
     const found = [...new Set((message.content.text?.match(ADDRESS) ?? []).map((a) => a.toLowerCase()))].slice(0, 3);
     if (!found.length) return { text: "" };
-    const client = sapperClient(runtime);
+    let client: SapperClient;
+    try {
+      client = sapperClient(runtime);
+    } catch {
+      return { text: "" };
+    }
     const statuses = await Promise.all(found.map((a) => client.status(a).catch(() => null)));
     const known = statuses.filter((s) => s !== null);
     if (!known.length) return { text: "" };
@@ -193,6 +211,7 @@ export const sapperPlugin: Plugin = {
     SAPPER_RPC_CHAIN_ID: null,
     SAPPER_PRIVATE_KEY: null,
   },
+  init: (_config, runtime) => void settings(runtime),
   actions: [checkContractStatus, scanContract, getScanResult],
   providers: [watchStatusProvider],
 };
