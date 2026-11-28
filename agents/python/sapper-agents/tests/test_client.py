@@ -15,7 +15,7 @@ from eth_utils import to_checksum_address
 from fake_api import ASSET, PRICE, FakeApi
 
 from sapper_agents import DISCLOSURE_MESSAGE, AccountSigner, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
-from sapper_agents.pay import PERMIT2, kind_of, payment_typed_data
+from sapper_agents.pay import PERMIT2, kind_of, lane_text, payment_typed_data
 
 VAULT = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
 ATTACKER = "0x00000000000000000000000000000000DeaDBeef"
@@ -114,6 +114,12 @@ def test_lanes_on_any_chain_but_their_own_are_dropped(owner):
             client.scan(VAULT, owner, lane=lane)
         assert e.value.code == "no_lane" and "Lanes a payment key can pay: base." in str(e.value)
     assert not posts(api)
+
+
+def test_amounts_are_cut_to_six_decimals_before_trailing_zeros_go():
+    sapr = {"network": "eip155:99901", "amount": "5100000000000000001", "extra": {"quote": {"charged": "20000000", "decimals": 18}}}
+    assert lane_text(sapr, lambda _: "Elysium") == "5.1 $SAPR on Elysium (20 USDC of value)"
+    assert lane_text({**sapr, "amount": "999999999999"}, lambda _: "Elysium").startswith("0 $SAPR")
 
 
 def test_on_robinhood_chain_a_paid_scan_signs_one_eip3009_payment_and_proves_control_by_the_challenge(owner, vectors):

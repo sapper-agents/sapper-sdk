@@ -117,7 +117,7 @@ def cost_of(lane: dict[str, Any]) -> int:
 
 def _units(amount: int, decimals: int) -> str:
     whole, rest = divmod(amount, 10**decimals)
-    frac = str(rest).rjust(decimals, "0").rstrip("0")[:6]
+    frac = str(rest).rjust(decimals, "0")[:6].rstrip("0")
     return f"{whole:,}{f'.{frac}' if frac else ''}"
 
 
