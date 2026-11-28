@@ -625,7 +625,7 @@ def test_the_quote_works_while_the_chain_list_is_not_open(owner):
         client.quote()
     assert e.value.code == "no_lane" and "asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium" in str(e.value)
 
-    # Another API, and no chain_id: the client cannot tell which chain the lane should be on.
+    # Another API, and no chain_id: the client cannot tell which chain the lane pays on.
     api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found")})
     with pytest.raises(SapperError) as e:
         SapperClient(api_url="https://api.test", http=api.client()).quote()

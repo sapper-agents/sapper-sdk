@@ -100,7 +100,7 @@ class AccountSigner:
     """Wraps an eth-account `LocalAccount`, for example `Account.from_key(key)`.
 
     With an RPC endpoint for the payment's chain (Elysium's public one is built in) it also sends the Permit2 approval a
-    payment on Elysium needs once.
+    payment on Elysium needs.
     """
 
     def __init__(self, account: Any, rpc_urls: dict[int, str] | None = None, http: httpx.Client | None = None):
@@ -388,7 +388,7 @@ class SapperClient:
         timeout: float = 30.0,
     ):
         """`chain_id` is the chain `status` checks by default (the chain Sapper settles on, read from the API, when
-        unset); while the API does not list its chains, it is also the chain a quote's own lane must pay on.
+        unset). Until the API lists its chains, the offer's own lane pays only on this chain.
         `max_price` caps one scan in micro-dollars whatever the lane. `lane` is base, elysium, sapr or home; unset,
         the first lane in Sapper's offer the wallet can sign."""
         self.lane = _lane(lane)
