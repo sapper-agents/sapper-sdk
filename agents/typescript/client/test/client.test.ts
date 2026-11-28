@@ -340,11 +340,17 @@ test("the quote works while the chain list is not open, on the lane of the chain
   expect(pinned.client.apiUrl).toBe(DEFAULT_API_URL);
   expect(pinned.api.calls.map((c) => c.path)).toEqual(["/scan/quote", "/chains"]);
 
-  // Sapper's own API settles on Robinhood Chain until it lists its chains.
-  expect((await production().client.quote()).lanes.map((l) => [l.kind, l.chainId])).toEqual([["home", 4663]]);
+  // Sapper's own API settles on Elysium, and without a chainId the client pays it there.
+  const ey = await production({ chainId: 99901 }).client.quote();
+  expect(ey).toMatchObject({ chainId: 99901, chain: "Elysium", price: 25_000_000n, priceLabel: "25 USDC on Base" });
+  expect(ey.lanes.map((l) => [l.kind, l.chainId, l.label])).toEqual([
+    ["base", 8453, "25 USDC on Base"],
+    ["elysium", 99901, "25 USDC on Elysium"],
+    ["sapr", 99901, "5,000,000 $SAPR on Elysium (20 USDC of value)"],
+  ]);
+  await expect(production().client.quote()).rejects.toMatchObject({ code: "no_lane", message: "The offer asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium. Nothing was signed." });
   const elsewhere = production({ answers: { "/scan/quote": () => Response.json({ x402Version: 1, accepts: [{ scheme: "exact", network: "eip155:1", maxAmountRequired: "25000000", payTo: TREASURY, asset: ASSET, extra: { name: "Global Dollar", version: "1" } }] }) } });
-  await expect(elsewhere.client.quote()).rejects.toMatchObject({ code: "no_lane", message: "The offer asks for a payment on chain 1, and this client pays Sapper on Robinhood Chain. Nothing was signed." });
-  await expect(production({}, { chainId: 99901 }).client.quote()).rejects.toThrow("asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium");
+  await expect(elsewhere.client.quote()).rejects.toMatchObject({ code: "no_lane", message: "The offer asks for a payment on chain 1, and this client pays Sapper on Elysium. Nothing was signed." });
 
   const other = fakeApi({ answers: closed });
   const err = await new SapperClient({ apiUrl: "https://api.test", fetch: other.fetch }).quote().catch((e) => e);

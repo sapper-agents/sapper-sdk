@@ -20,8 +20,8 @@ const PUBLIC_RPC: Record<number, string> = { 99901: "https://rpc.elysium.kinetiq
 const KNOWN: Record<number, string> = { 8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain" };
 // The chain each lane pays on. The home lane pays on the chain Sapper settles on.
 const LANE_CHAINS: Record<Exclude<LaneKind, "home">, number> = { base: 8453, elysium: 99901, sapr: 99901 };
-// The chain Sapper's own API settles on until it lists its chains, with the Elysium release.
-const SETTLES_ON: Record<string, number> = { [DEFAULT_API_URL]: 4663 };
+// The chain Sapper's own API settles on, for a quote while its chain list does not answer.
+const SETTLES_ON: Record<string, number> = { [DEFAULT_API_URL]: 99901 };
 // secp256k1's group order: a private key is a number from 1 to this, exclusive.
 const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 const ONE_CENT = 10_000n;
