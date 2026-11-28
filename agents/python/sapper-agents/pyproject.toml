@@ -39,8 +39,5 @@ packages = ["src/sapper_agents"]
 [tool.hatch.build.targets.sdist]
 exclude = ["tests"]
 
-[tool.pytest.ini_options]
-asyncio_default_fixture_loop_scope = "function"
-
 [dependency-groups]
 test = ["openai-agents>=0.26,<0.27", "pytest>=8"]

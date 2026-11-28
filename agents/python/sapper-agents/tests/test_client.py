@@ -23,13 +23,13 @@ def owner(vectors):
     return signer_from_account(Account.from_key(vectors["privateKey"]))
 
 
-def setup(owner, client=None, **kw):
+def connect(owner, client=None, **kw):
     api = FakeApi(**{"controllers": {VAULT: owner.address}, **kw})
     return api, SapperClient(api_url="https://api.test", http=api.client(), **(client or {}))
 
 
 def elysium(owner, client=None, **kw):
-    return setup(owner, client, chain_id=99901, **kw)
+    return connect(owner, client, chain_id=99901, **kw)
 
 
 def posts(api):
@@ -71,12 +71,12 @@ def test_status_checks_the_settlement_chain_read_from_the_api_and_refuses_bad_ad
     assert e.value.code == "invalid_address"
     assert client.status(VAULT, 4663).chain_id == 4663
     assert len([c for c in api.calls if c["path"] == "/chains"]) == 1
-    pinned_api, pinned = setup(owner, {"chain_id": 8453}, chain_id=99901)
+    pinned_api, pinned = connect(owner, {"chain_id": 8453}, chain_id=99901)
     assert pinned.status(VAULT).chain_id == 8453 and [c["path"] for c in pinned_api.calls] == [f"/contracts/8453/{VAULT.lower()}"]
 
 
 def test_the_quote_names_each_lane_a_wallet_can_pay_in_sappers_order(owner):
-    _, client = setup(owner)
+    _, client = connect(owner)
     q = client.quote()
     assert (q.chain_id, q.chain, q.price, q.price_label, [l.kind for l in q.lanes]) == (4663, "Robinhood Chain", 25_000_000, "25 USDG on Robinhood Chain", ["home"])
     _, client = elysium(owner)
@@ -91,7 +91,7 @@ def test_the_quote_names_each_lane_a_wallet_can_pay_in_sappers_order(owner):
 
 
 def test_on_robinhood_chain_a_paid_scan_signs_one_eip3009_payment_and_proves_control_by_the_challenge(owner, vectors):
-    api, client = setup(owner)
+    api, client = connect(owner)
     order = client.scan(VAULT, owner)
     assert (order.status, order.target, order.chain_id, order.paid) == ("queued", VAULT.lower(), 4663, "25 USDG on Robinhood Chain")
     [post] = posts(api)
@@ -163,16 +163,16 @@ def test_scan_time_pays_with_no_transfer_and_a_wallet_without_enough_is_told(own
 
 def test_nothing_is_signed_for_a_watched_contract_or_a_lane_above_the_limit(owner):
     counting = Counting(owner)
-    api, client = setup(owner, watched=[VAULT])
+    api, client = connect(owner, watched=[VAULT])
     with pytest.raises(SapperError) as e:
         client.scan(VAULT, counting)
     assert e.value.code == "already_watched"
-    dear_api, dear = setup(owner, price=30_000_000)
+    dear_api, dear = connect(owner, price=30_000_000)
     with pytest.raises(SapperError) as e:
         dear.scan(VAULT, counting)
     assert e.value.code == "price_too_high"
     assert str(e.value) == "A scan costs $30 (30 USDG on Robinhood Chain), above this client's limit of $25. Nothing was signed."
-    capped_api, capped = setup(owner, {"max_price": 24_999_999})
+    capped_api, capped = connect(owner, {"max_price": 24_999_999})
     with pytest.raises(SapperError) as e:
         capped.scan(VAULT, counting)
     assert "above this client's limit of $24.999999" in str(e.value)
@@ -181,7 +181,7 @@ def test_nothing_is_signed_for_a_watched_contract_or_a_lane_above_the_limit(owne
 
 
 def test_a_wallet_that_does_not_control_the_target_is_refused(owner):
-    api, client = setup(owner, controllers={})
+    api, client = connect(owner, controllers={})
     with pytest.raises(SapperError) as e:
         client.scan(VAULT, owner)
     assert e.value.code == "not_controller" and "Nothing was charged" in str(e.value)
@@ -196,7 +196,7 @@ def test_smart_account_and_unstable_signatures_are_caught_before_sending(owner):
         sign_message = staticmethod(owner.sign_message)
         sign_typed_data = staticmethod(other.sign_typed_data)
 
-    for api, client in (setup(owner), elysium(owner, {"lane": "elysium"})):
+    for api, client in (connect(owner), elysium(owner, {"lane": "elysium"})):
         with pytest.raises(SapperError) as e:
             client.scan(VAULT, Smart())
         assert e.value.code == "unsupported_wallet"
@@ -212,7 +212,7 @@ def test_smart_account_and_unstable_signatures_are_caught_before_sending(owner):
 
         sign_typed_data = staticmethod(other.sign_typed_data)
 
-    api, client = setup(owner)
+    api, client = connect(owner)
     with pytest.raises(SapperError) as e:
         client.scan(VAULT, Unstable())
     assert e.value.code == "unstable_signature"
@@ -220,7 +220,7 @@ def test_smart_account_and_unstable_signatures_are_caught_before_sending(owner):
 
 
 def test_results_carry_found_and_severity_only_and_the_report_opens_for_the_buyer(owner, vectors):
-    api, client = setup(owner)
+    api, client = connect(owner)
     order = client.scan(VAULT, owner).order
     r = client.scan_result(order)
     assert (r.status, r.done, r.found, r.advisory, r.severity, r.report_ready) == ("queued", False, None, False, None, False)
@@ -240,7 +240,7 @@ def test_results_carry_found_and_severity_only_and_the_report_opens_for_the_buye
 
 
 def test_an_advisory_is_done_and_found_and_says_no_replay_confirmed_it(owner):
-    api, client = setup(owner)
+    api, client = connect(owner)
     order = client.scan(VAULT, owner).order
     api.confirm(order, "High", "advisory")
     r = client.scan_result(order)
@@ -248,7 +248,7 @@ def test_an_advisory_is_done_and_found_and_says_no_replay_confirmed_it(owner):
 
 
 def test_wait_for_result_follows_the_scan_to_the_end(owner):
-    api, client = setup(owner)
+    api, client = connect(owner)
     order = client.scan(VAULT, owner).order
     seen = []
 
