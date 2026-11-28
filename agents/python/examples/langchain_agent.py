@@ -2,17 +2,14 @@
 
 import sys
 
-from eth_account import Account
 from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, chain_of, reply, report, reserve_rule, title, until
-from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
+from demo import APPROVE, OWN, WATCHED, call, connect, reply, report, reserve_rule, title, until
+from langchain_sapper import SapperToolkit
 
-client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
-chain_id = chain_of(client)
-wallet = signer_from_account(Account.from_key(KEY), {chain_id: RPC} if RPC else None)
+client, chain_id, wallet = connect()
 tools = SapperToolkit(client=client, signer=wallet, approve=APPROVE).get_tools()
 
 graph = StateGraph(MessagesState)

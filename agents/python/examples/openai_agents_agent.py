@@ -5,15 +5,11 @@ import json
 import sys
 
 from agents.tool_context import ToolContext
-from eth_account import Account
 
-from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, chain_of, reply, report, reserve_rule, title, until
-from sapper_agents import SapperClient, signer_from_account
+from demo import APPROVE, OWN, WATCHED, call, connect, reply, report, reserve_rule, title, until
 from sapper_agents.openai_agents import sapper_tools
 
-client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
-chain_id = chain_of(client)
-wallet = signer_from_account(Account.from_key(KEY), {chain_id: RPC} if RPC else None)
+client, chain_id, wallet = connect()
 tools = {t.name: t for t in sapper_tools(client=client, signer=wallet, approve=APPROVE)}
 calls = iter(range(1, 1000))
 

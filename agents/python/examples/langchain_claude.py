@@ -1,18 +1,16 @@
-"""A real LangChain agent on Claude with the Sapper toolkit. Needs ANTHROPIC_API_KEY; one run costs a few cents."""
+"""A real LangChain agent on Claude with the Sapper toolkit. Needs ANTHROPIC_API_KEY. A run costs a few cents of Claude
+usage and also buys a 25 USDC scan, if the wallet can pay for one."""
 
-from eth_account import Account
 from langchain.agents import create_agent
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, ToolMessage
 
-from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, chain_of, reply, title
-from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
+from demo import APPROVE, OWN, WATCHED, call, connect, reply, title
+from langchain_sapper import SapperToolkit
 
 PRICE = {"input": 4.00, "output": 20.00}  # claude-opus-5-5, USD per million tokens
 
-client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
-chain_id = chain_of(client)
-wallet = signer_from_account(Account.from_key(KEY), {chain_id: RPC} if RPC else None)
+client, chain_id, wallet = connect()
 agent = create_agent(
     model=ChatAnthropic(model="claude-opus-5-5", max_tokens=4096),
     tools=SapperToolkit(client=client, signer=wallet, approve=APPROVE).get_tools(),
