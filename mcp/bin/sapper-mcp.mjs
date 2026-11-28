@@ -113,7 +113,7 @@ async function connect() {
   try {
     await client.connect(new StreamableHTTPClientTransport(url));
   } catch (err) {
-    if (err?.code === 404) die(`The MCP server at ${url.origin} is not open yet. This part of Sapper's API opens with the Elysium release.`);
+    if (err?.code === 404) die(`Sapper's API at ${url.origin} does not offer an MCP server.`);
     die(`Could not connect to the MCP server at ${url.origin}: ${quiet(err)}`);
   }
   return client;

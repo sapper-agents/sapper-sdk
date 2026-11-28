@@ -162,14 +162,14 @@ test("the command, its argument and SAPPER_KEY are checked before anything is se
   assert.equal((await run(["key", ...dead], { SAPPER_KEY: KEY.slice(2) })).code, 0);
 });
 
-test("an MCP endpoint that answers 404 is not open yet, said in one line", async () => {
+test("an MCP endpoint that answers 404 is named by its origin, in one line", async () => {
   const closed = createServer((req, res) => res.writeHead(404, { "content-type": "text/plain" }).end("404 Not Found"));
   await new Promise((ok) => closed.listen(0, "127.0.0.1", ok));
   const at = `http://127.0.0.1:${closed.address().port}`;
   try {
     for (const args of [["status", ORDER], []]) {
       const r = await run([...args, "--url", `${at}/mcp?key=SECRETKEY123`]);
-      assert.equal(oneLine(r), `The MCP server at ${at} is not open yet. This part of Sapper's API opens with the Elysium release.`);
+      assert.equal(oneLine(r), `Sapper's API at ${at} does not offer an MCP server.`);
     }
   } finally {
     closed.close();
