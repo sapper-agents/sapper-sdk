@@ -201,6 +201,8 @@ test("the contracts and bonds come from the gate on chain, and a chain without a
 test("the recorded gates are the ones in the contracts' deployment records", async () => {
   const records: Record<number, string> = {};
   for await (const file of new Bun.Glob("*.json").scan(new URL("../../contracts/deployments/", import.meta.url).pathname)) {
+    // <chain id>.json records the suite; a file such as 99901.boost.json records a contract deployed beside it.
+    if (!/^\d+\.json$/.test(file)) continue;
     const d = await Bun.file(new URL(`../../contracts/deployments/${file}`, import.meta.url)).json();
     records[d.chainId] = d.SapperSettlementGate.toLowerCase();
   }
