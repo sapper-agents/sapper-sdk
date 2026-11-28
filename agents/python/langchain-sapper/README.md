@@ -4,9 +4,9 @@ Sapper tools for LangChain. Your agent checks a contract with Sapper before it t
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. Until that release, the status check and the scan answer that this part of Sapper's API is not open yet.
+## Install
 
-Sapper publishes `langchain-sapper` and the client it is built on, `sapper-agents`, on PyPI with the Elysium release. Until then, install both from a clone of this repository, `sapper-agents` first:
+`langchain-sapper` and the client it is built on, `sapper-agents`, are not on PyPI yet. Install both from a clone of this repository, `sapper-agents` first:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
@@ -64,7 +64,7 @@ A refusal comes back as text that starts with `Sapper: `, and so do arguments th
 
 ## Reports
 
-Tool results carry found or not found and the severity, never finding details. The report is sealed to the wallet that paid. Your code opens it with the order id from the scan tool's answer. This runs once the Elysium release is out, with `AGENT_KEY` set to the key of a wallet that controls the contract and holds the price of a scan:
+Tool results carry found or not found and the severity, never finding details. The report is sealed to the wallet that paid. Your code opens it with the order id from the scan tool's answer. Set `AGENT_KEY` to the key of a wallet that controls the contract and holds the price of a scan:
 
 ```python
 import json

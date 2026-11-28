@@ -4,9 +4,9 @@ Check a smart contract with Sapper before your agent touches it, and buy a one-o
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts. This package is the Python client, with ready-made tools for the OpenAI Agents SDK. For LangChain, use [`langchain-sapper`](https://github.com/sapper-agents/sapper-sdk/tree/main/agents/python/langchain-sapper).
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today: `quote()` shows today's price there, and calls that need the new routes raise `SapperError` with code `unavailable`.
+## Install
 
-Sapper publishes the package on PyPI with the Elysium release. Until then, install it from a clone of this repository:
+The package is not on PyPI yet. Install it from a clone of this repository:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
