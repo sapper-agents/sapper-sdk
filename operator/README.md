@@ -6,7 +6,7 @@ Run a Sapper Checker, or claim findings as a Breaker operator. You put $SAPR at 
 
 Outside operators work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
 
-**Availability.** The operator network opens with Sapper's Elysium release, where Checkers and operators stake $SAPR and verified work is paid in USDC. This kit is not on npm yet.
+**Availability.** The operator network opens with Sapper's Elysium release, where Checkers and operators stake $SAPR and verified work is paid in USDC. Until then `info` and `scopes` say the network is not open yet, and on Robinhood Chain the kit says the operator network is not on that chain. This kit is not on npm yet.
 
 The kit holds the replay engine every Checker runs (the same engine and formats as [sapper-replay](https://github.com/sapper-agents/sapper-replay)), a runner that commits and reveals for you, and a claim client for Breakers.
 
@@ -17,9 +17,18 @@ The kit holds the replay engine every Checker runs (the same engine and formats 
 - An RPC endpoint for Sapper's home chain, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
 - A funded key: gas for the home chain and $SAPR for the stake.
 
+Install it from a clone of this repository:
+
 ```sh
-bun add -g @sapper-agents/operator
-export OPERATOR_KEY=0x...                 # the key that holds your stake
+git clone https://github.com/sapper-agents/sapper-sdk.git
+cd sapper-sdk/operator && bun install
+bun link                                  # puts sapper-operator in ~/.bun/bin
+```
+
+Or skip the link and run it from the folder: `bun run src/cli.ts <command>`. Then set:
+
+```sh
+export OPERATOR_KEY=0x...                 # the key that holds your stake, 64 hex characters, 0x optional
 export RPC_URL=https://...                # the home chain
 export ARCHIVE_RPC_URL_999=https://...    # past state on HyperEVM, one variable per chain id
 export ARCHIVE_RPC_URL=https://...        # optional: chains without their own variable
@@ -27,16 +36,20 @@ export ARCHIVE_RPC_URL=https://...        # optional: chains without their own v
 
 A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `ARCHIVE_RPC_URL`, then `RPC_URL`. It refuses an endpoint that serves another chain, so a missing variable shows up as an error and never as a different result. In code, pass `archiveRpcs: { 999: "https://..." }` and `archiveRpc`.
 
-`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses.
+`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses. It reads the terms from Sapper's API (`SAPPER_API`) and the contracts from `RPC_URL`'s chain, so it needs both. `sapper-operator <command> --help` explains one command, and `--version` prints the version.
+
+Amounts go in and come out in whole tokens, with the token's symbol: `checker stake 1000` stakes 1,000 $SAPR, and `status` prints `"stake": "1,000 $SAPR"`. Dates print in UTC, and the runner starts each log line with the time.
 
 The kit sends transactions only to Sapper's contracts as the chain records them. It starts from the settlement gate in Sapper's deployment records for `RPC_URL`'s chain and reads the Checker network, the operator registry, the bounty pot, the stake token and the bonds from it; Sapper's API only lists the work. On a chain without a record, set `SAPPER_GATE` (or pass `--gate`, or `gate` in code) to the gate's address, and the kit refuses to start until you do.
 
 ## Run a Checker
 
 ```sh
-sapper-operator checker stake 1000000   # at least the minimum stake
+sapper-operator checker stake 1000   # 1,000 $SAPR; at least the minimum stake that info shows
 sapper-operator checker run
 ```
+
+Before it sends anything, `stake` checks that the key holds the amount and that its stake then reaches the minimum, and it approves the Checker network for exactly that amount.
 
 The runner watches the Checker network for rounds your key is drawn for. Checkers are drawn in a block after each claim, from that block's hash, in proportion to stake. For each round it:
 
@@ -52,7 +65,7 @@ If no bundle matching the claim was filed, every Checker votes the same failed r
 Things that cost stake:
 
 - **A missed window.** Commits are due within the commit window (5 minutes by default) and reveals within the reveal window (30 minutes). Keep the runner online and its RPC healthy.
-- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal, readable by your user only. Without the file a commit cannot be revealed. Each key needs its own file (`--state`).
+- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal, readable by your user only. Without the file a commit cannot be revealed. Each key needs its own file (`--state`), and one runner holds a file at a time: a second runner on the same file refuses to start. The runner also refuses a folder it cannot write and a file it cannot read, and never writes over one; restore it from a backup, or move it aside to start fresh.
 - **A different result.** Use the Foundry release above and an RPC that serves the pinned block correctly.
 
 `sapper-operator checker status` shows your stake, strikes and unpaid balance. `sapper-operator checker collect` moves payments for verified work to your address. The Checkers in a confirming majority split 5% of the bounty.
@@ -137,7 +150,7 @@ The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, 
 
 ## Example
 
-`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs a Sapper API (`SAPPER_API`) and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network, so it runs against the operator network once it opens.
+`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`), which opens with the Elysium release, and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. It signs with anvil's development keys 8 and 9, which a default anvil funds. Until the API opens, `bun test` (below) runs the same flow in-process against Sapper's contracts on a local chain.
 
 ## Tests
 

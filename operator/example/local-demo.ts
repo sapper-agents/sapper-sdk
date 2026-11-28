@@ -1,14 +1,16 @@
-// Runs an outside Breaker and an outside Checker against a local Sapper stack, from claim to payout.
-// Start the stack first (see the README), then: bun example/local-demo.ts <watched contract>
-// The keys are anvil's published development keys 12 and 13, which the local stack registers and funds.
+// Runs an outside Breaker and an outside Checker from claim to payout: bun example/local-demo.ts <watched contract>
+// It needs Sapper's operator API (SAPPER_API), which opens with the Elysium release, and a chain running Sapper's
+// contracts (RPC_URL) with that contract open to the operator network. Until the API opens, `bun test` runs the same
+// flow in-process. The keys are anvil's published development keys 8 and 9, which a default anvil funds; register and
+// stake them on the operator network first.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPublicClient, encodeFunctionData, formatUnits, http, parseAbi, parseEther, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { breaker, checker, sapperApi, type Bundle } from "../src";
 
-const BREAKER_KEY = "0xa267530f49f8280200edf313ee7af6b827f2a8bce2897751d06a843f644967b1";
-const CHECKER_KEY = "0x47c99abed3324a2707c28affff1267e45918ec8c3f20b8aa892e8b065d2942dd";
+const BREAKER_KEY = "0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97";
+const CHECKER_KEY = "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6";
 const rpc = process.env.RPC_URL ?? "http://127.0.0.1:8545";
 const api = sapperApi(process.env.SAPPER_API ?? "http://127.0.0.1:8787");
 const target = (process.argv[2] ?? "").toLowerCase() as Address;
