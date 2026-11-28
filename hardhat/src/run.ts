@@ -12,9 +12,11 @@ const list = (names: string[]) => (names.length <= 1 ? names.join("") : `${names
 const rulesText = (n: number) => (n === 0 ? "with no declared rules, so only value moved to an outside account counts" : `against your ${n === 1 ? "rule" : `${n} rules`}`);
 const gate = (failOn: FailOn) => (failOn === "critical" ? "Critical" : `${failOn[0]!.toUpperCase()}${failOn.slice(1)} or higher`);
 
-// Refusals carry Sapper's own message. Anything else that is not a dropped connection is a bug and is thrown.
+// Refusals carry Sapper's own message. Anything else that is not a dropped or timed-out connection is a bug and is
+// thrown.
 function reason(err: unknown, api: string) {
   if (err instanceof Refused) return err.message;
+  if (err instanceof Error && err.name === "TimeoutError") return `Sapper at ${api} did not answer within 30 seconds.`;
   if (err instanceof TypeError && err.message === "fetch failed") return `Could not reach Sapper at ${api}.`;
   throw err;
 }

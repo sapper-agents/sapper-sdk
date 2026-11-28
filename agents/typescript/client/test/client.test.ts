@@ -292,3 +292,25 @@ test("a $SAPR amount shows six decimals at most, without trailing zeros", async 
   const { client } = elysium({ lanes: (l) => [{ ...l[2]!, amount: "1100000100000000000" }] });
   expect((await client.quote()).lanes[0]!.label).toBe("1.1 $SAPR on Elysium (20 USDC of value)");
 });
+
+test("a paid scan returns its order even when the lookup after it fails", async () => {
+  const { client } = setup({ lookupFails: true });
+  expect(await client.scan({ contract: VAULT, signer })).toMatchObject({ status: "queued", paymentTx: null, paid: "25 USDG on Robinhood Chain" });
+});
+
+test("a dropped connection keeps its cause, and openReport checks the order id first", async () => {
+  const cause = new TypeError("fetch failed");
+  const down = new SapperClient({ apiUrl: "https://api.test", fetch: (async () => { throw cause; }) as unknown as typeof fetch });
+  const err = await down.status(VAULT, { chainId: 4663 }).catch((e) => e);
+  expect(err).toMatchObject({ code: "unavailable", cause });
+  const { api, client } = setup();
+  await expect(client.openReport("../chains", signer)).rejects.toMatchObject({ code: "not_found" });
+  expect(api.calls).toHaveLength(0);
+});
+
+test("an advisory whose report is still sealing is pending, not missing", async () => {
+  const { api, client } = setup();
+  const { order } = await client.scan({ contract: VAULT, signer });
+  api.setStatus(order, "advisory");
+  await expect(client.openReport(order, signer)).rejects.toThrow("The report is still being sealed");
+});

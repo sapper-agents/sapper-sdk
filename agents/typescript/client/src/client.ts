@@ -152,8 +152,9 @@ export class SapperError extends Error {
     readonly status?: number,
     /** With `approval_needed`: the transaction to send before paying again. */
     readonly approve?: Approval,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "SapperError";
   }
 }
@@ -182,6 +183,11 @@ export function dollarUnits(amount: string) {
 // The control proof the API words for a one-off scan. Anything else a server asks the controller to sign, the disclosure
 // message among them, is refused.
 const challengeMessage = (target: Address, chainId: number, challenge: string) => `Sapper one-off scan\nTarget: ${target}\nChain: ${chainId}\nChallenge: ${challenge}`;
+
+function orderId(order: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(order)) throw new SapperError("not_found", `"${order}" is not a scan order id.`);
+  return order.toLowerCase();
+}
 
 function address(value: string): Address {
   if (!isAddress(value, { strict: false })) throw new SapperError("invalid_address", `"${value}" is not a contract address.`);
@@ -235,12 +241,14 @@ export class SapperClient {
 
   async #request(path: string, init?: RequestInit): Promise<Answer> {
     let res: Response;
+    let text: string;
     try {
-      res = await this.#fetch(`${this.apiUrl}${path}`, init);
+      res = await this.#fetch(`${this.apiUrl}${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
+      text = await res.text();
     } catch (err) {
-      throw new SapperError("unavailable", `Sapper could not be reached at ${this.apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
+      const why = err instanceof Error && err.name === "TimeoutError" ? "it did not answer within 30 seconds" : err instanceof Error ? err.message : String(err);
+      throw new SapperError("unavailable", `Sapper could not be reached at ${this.apiUrl}: ${why}`, undefined, undefined, { cause: err });
     }
-    const text = await res.text();
     let body: unknown = null;
     try {
       body = text ? JSON.parse(text) : null;
@@ -414,8 +422,9 @@ export class SapperClient {
 
   async #started(res: Answer, target: Address, chainId: number, paid: string): Promise<ScanOrder> {
     if (res.status === 202) {
-      const result = await this.scanResult(res.body.order);
-      return { order: res.body.order, status: res.body.status, target, chainId, paid, paymentTx: result.paymentTx, forkBlock: res.body.forkBlock ?? null };
+      // The payment is in: a failed lookup of its transaction only leaves it out.
+      const paymentTx = await this.scanResult(res.body.order).then((r) => r.paymentTx, () => null);
+      return { order: res.body.order, status: res.body.status, target, chainId, paid, paymentTx, forkBlock: res.body.forkBlock ?? null };
     }
     const reason = res.body?.error ?? `HTTP ${res.status}`;
     if (res.status === 403 || (res.status === 400 && /control|controller/i.test(reason))) throw new SapperError("not_controller", `${reason} Only the contract's owner, admin or default admin can buy a scan of it. Nothing was charged.`, res.status);
@@ -427,8 +436,7 @@ export class SapperClient {
 
   /** Progress of a one-off scan; once done, whether a finding was confirmed and its severity. No finding detail. */
   async scanResult(order: string): Promise<ScanResult> {
-    if (!/^[0-9a-f-]{36}$/i.test(order)) throw new SapperError("not_found", `"${order}" is not a scan order id.`);
-    const { status, body } = await this.#request(`/scan/${order.toLowerCase()}`);
+    const { status, body } = await this.#request(`/scan/${orderId(order)}`);
     if (status === 404) throw new SapperError("not_found", `No scan order ${order}.`, status);
     if (status !== 200) throw new SapperError("request_failed", body?.error ?? `Scan lookup failed with HTTP ${status}.`, status);
     const raw = (body.status === "queued" && body.scan?.status === "running" ? "running" : body.status) as ScanStatus;
@@ -467,10 +475,10 @@ export class SapperClient {
 
   /** Opens the sealed report on this machine. Only the wallet (or key) the scan was bought with can open it. */
   async openReport(order: string, key: SapperSigner | DisclosureKey): Promise<ScanReport> {
-    const { status, body } = await this.#request(`/scan/${order.toLowerCase()}`);
+    const { status, body } = await this.#request(`/scan/${orderId(order)}`);
     if (status === 404) throw new SapperError("not_found", `No scan order ${order}.`, status);
     if (status !== 200) throw new SapperError("request_failed", body?.error ?? `Report lookup failed with HTTP ${status}.`, status);
-    if (!body.disclosure) throw new SapperError("not_ready", body.status === "finding" || body.status === "replaying" ? "The report is still being sealed. Try again shortly." : `This scan has no report (${STAGES[body.status as ScanStatus] ?? body.status}).`);
+    if (!body.disclosure) throw new SapperError("not_ready", ["finding", "advisory", "replaying"].includes(body.status) ? "The report is still being sealed. Try again shortly." : `This scan has no report (${STAGES[body.status as ScanStatus] ?? body.status}).`);
     const own = "secretKey" in key ? key : await this.disclosureKey(key);
     if (body.sealedTo && body.sealedTo !== own.publicKey) throw new SapperError("wrong_key", `This report is sealed to ${body.sealedTo}, and this key is ${own.publicKey}. Use the wallet the scan was bought with.`);
     return JSON.parse(await openSealed(body.disclosure, own)) as ScanReport;

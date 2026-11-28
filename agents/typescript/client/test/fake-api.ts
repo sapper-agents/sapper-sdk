@@ -31,6 +31,8 @@ export type FakeOptions = {
   challengeMessage?: string;
   /** Lanes in place of the Elysium offer's, and the $SAPR lane's amount and quote. */
   lanes?: (lanes: Record<string, unknown>[]) => Record<string, unknown>[];
+  /** Order lookups fail, as when the API drops a request just after a payment. */
+  lookupFails?: boolean;
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -144,6 +146,7 @@ export function fakeApi(options: FakeOptions = {}) {
       return json({ order: id, status: "queued", forkBlock: 120, poll: `/scan/${id}` }, 202);
     }
     m = path.match(/^\/scan\/([0-9a-f-]{36})$/);
+    if (method === "GET" && m && options.lookupFails) return new Response("upstream timed out", { status: 503 });
     if (method === "GET" && m) {
       const o = orders.get(m[1]!);
       if (!o) return json({ error: "Scan order not found." }, 404);

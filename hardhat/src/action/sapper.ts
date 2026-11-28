@@ -46,10 +46,17 @@ export class Sapper {
 
   constructor(readonly api: string, readonly fetcher: Fetch = fetch, readonly agent = "sapper-action") {}
 
+  // Every request gives up after 30 seconds. A body that is not JSON is kept, cut to 300 characters, as the error.
   private async send(path: string, init: RequestInit = {}) {
-    const res = await this.fetcher(`${this.api.replace(/\/$/, "")}${path}`, { ...init, headers: { "content-type": "application/json", "user-agent": this.agent, ...(init.headers ?? {}) } });
-    const body = await res.json().catch(() => ({}));
-    return { res, body: body as Record<string, unknown> };
+    const res = await this.fetcher(`${this.api.replace(/\/$/, "")}${path}`, { ...init, signal: AbortSignal.timeout(30_000), headers: { "content-type": "application/json", "user-agent": this.agent, ...(init.headers ?? {}) } });
+    const text = await res.text();
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      body = text.trim() ? { error: `Sapper answered ${res.status}: ${text.trim().slice(0, 300)}` } : {};
+    }
+    return { res, body };
   }
 
   private refused(res: Response, body: Record<string, unknown>): never {

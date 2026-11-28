@@ -260,6 +260,19 @@ describe("npx hardhat sapper", () => {
     }
   });
 
+  it("keeps the start of a refusal that is not JSON, and names a timeout", async () => {
+    process.env.SAPPER_CI_TOKEN = TOKEN;
+    const html = `<html>${"x".repeat(400)}</html>`;
+    const stub = { calls: [], fetch: (async () => new Response(html, { status: 502 })) as typeof globalThis.fetch };
+    assert.equal((await run({}, stub)).success, false);
+    assert.ok(printed().includes(`Not started. Sapper answered 502: ${html.slice(0, 300)}`));
+    assert.ok(!printed().includes(html.slice(0, 301)));
+    lines = [];
+    const slow = { calls: [], fetch: (async () => { throw new DOMException("The operation timed out.", "TimeoutError"); }) as typeof globalThis.fetch };
+    assert.equal((await run({}, slow)).success, false);
+    assert.match(printed(), /Not started\. Sapper at https:\/\/api\.sapperagents\.com did not answer within 30 seconds\./);
+  });
+
   it("pays with the payer's scan time by signing the check's challenge", async () => {
     process.env.SAPPER_PAYER_KEY = KEY;
     const stub = api({ status: "passed", findings: { Critical: 0, High: 0, Medium: 0, Low: 0 } }, { home: "elysium" });
