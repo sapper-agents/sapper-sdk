@@ -1,8 +1,8 @@
 import { keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, identityAbi, operatorsAbi, potAbi, SEVERITY_NAME } from "./abi";
-import { claimMessage, seal, type Api } from "./api";
+import { claimMessage, replayInputs, seal, type Api } from "./api";
 import { archiveFor, connect } from "./chain";
-import { bundle as bundleSchema, bundleHash, fork, rate, replay, SEVERITY, type Bundle, type Rule, type Severity } from "./replay";
+import { bundle as bundleSchema, bundleHash, fork, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
 
 // `gate` is Sapper's settlement gate, for a chain this kit has no record of.
 export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; gate?: Address; log?: (line: string) => void };
@@ -38,10 +38,13 @@ export async function breaker(opts: BreakerOptions) {
     return session.send(registry, operatorsAbi, "addStake", [amount]);
   }
 
-  // Replays the bundle the way a Checker will and rates it with Sapper's price table. The rules and
-  // watch tokens are the ones `scopes` lists for the contract.
-  async function preflight(raw: Bundle, rules: Rule[] = [], watchTokens: string[] = []) {
+  // Replays the bundle the way a Checker will, with the rules and watch tokens the contract is listed with, and
+  // rates it with Sapper's price table.
+  async function preflight(raw: Bundle) {
     const b = bundleSchema.parse(raw);
+    const listed = (await opts.api.scopes()).find((s) => s.target.toLowerCase() === b.target && s.chainId === b.chainId);
+    if (!listed) throw new Error(`${b.target} on chain ${b.chainId} is not open to the operator network.`);
+    const { rules, watchTokens } = replayInputs.parse(listed);
     const lab = await fork({ upstream: archiveFor(opts, b.chainId), block: b.forkBlock, chainId: b.chainId });
     try {
       const m = await replay(lab, b, rules, watchTokens);

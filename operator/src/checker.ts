@@ -1,7 +1,7 @@
 import { chmod, rename, writeFile } from "node:fs/promises";
 import { keccak256, parseAbiItem, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, potAbi, SEVERITY_NAME } from "./abi";
-import { boxKeypair, packageMessage, type Api, type ReplayPackage } from "./api";
+import { boxKeypair, packageMessage, replayPackage, type Api, type ReplayPackage } from "./api";
 import { archiveFor, connect } from "./chain";
 import { ballot, bundle as bundleSchema, bundleHash, commitmentOf, fork, passes, rate, replay, resultHash, rootCause, RULING, SEVERITY, UNAVAILABLE, voteCommitmentOf, type Bundle, type Measurement } from "./replay";
 
@@ -79,10 +79,12 @@ export async function checker(opts: CheckerOptions) {
     const signature = await session.account.signMessage({ message: packageMessage(findingId, box.publicKey, issued) });
     const answer = await opts.api.package(findingId, { checker: me, key: box.publicKey, issued, signature });
     if (!answer.available) return null;
-    const pkg = JSON.parse(box.open(answer.sealed)) as ReplayPackage;
-    const parsed = bundleSchema.safeParse(pkg.bundle);
+    // A package that does not parse is voted like a missing one: every Checker is sent the same package.
+    const pkg = replayPackage.safeParse(JSON.parse(box.open(answer.sealed)));
+    const parsed = bundleSchema.safeParse(pkg.data?.bundle);
+    if (!pkg.success || !parsed.success) return null;
     const claimed = await pub.readContract({ address: gateAt, abi: gateAbi, functionName: "finding", args: [findingId] });
-    return parsed.success && matchesClaim(parsed.data, claimed) ? { ...pkg, bundle: parsed.data } : null;
+    return matchesClaim(parsed.data, claimed) ? { ...pkg.data, bundle: parsed.data } : null;
   }
 
   async function measure(pkg: ReplayPackage): Promise<Measurement> {

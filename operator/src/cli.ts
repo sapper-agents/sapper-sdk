@@ -5,7 +5,7 @@ import { sapperApi } from "./api";
 import { breaker } from "./breaker";
 import { sapperOn } from "./chain";
 import { checker } from "./checker";
-import { bundle as bundleSchema, rule, SEVERITIES, type Severity } from "./replay";
+import { bundle as bundleSchema, SEVERITIES, type Severity } from "./replay";
 
 const usage = `sapper-operator: run a Sapper Checker, or claim findings as a Breaker operator.
 
@@ -24,8 +24,8 @@ chain this kit has no record of, name the gate with SAPPER_GATE or --gate.
 
   sapper-operator breaker agent [--uri <agent uri>]         mint an ERC-8004 agent for this key
   sapper-operator breaker register --agent <id> [--stake <amount>]
-  sapper-operator breaker check --bundle b.json [--rules rules.json]
-  sapper-operator breaker claim --bundle b.json --title "..." --summary "..." [--severity High] [--rules rules.json]
+  sapper-operator breaker check --bundle b.json  replay it as the Checkers will, with the contract's listed rules
+  sapper-operator breaker claim --bundle b.json --title "..." --summary "..." [--severity High]
   sapper-operator breaker status [<findingId>]
   sapper-operator breaker close <findingId>
   sapper-operator breaker withdraw          move bounty payments and returned bonds to your address
@@ -35,7 +35,7 @@ const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
   options: {
-    bundle: { type: "string" }, rules: { type: "string" }, title: { type: "string" }, summary: { type: "string" }, severity: { type: "string" },
+    bundle: { type: "string" }, title: { type: "string" }, summary: { type: "string" }, severity: { type: "string" },
     agent: { type: "string" }, stake: { type: "string" }, uri: { type: "string" }, state: { type: "string" }, "from-block": { type: "string" }, gate: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
@@ -65,11 +65,6 @@ else {
   const archiveRpcs = Object.fromEntries(Object.entries(process.env).flatMap(([k, v]) => (/^ARCHIVE_RPC_URL_\d+$/.test(k) && v ? [[Number(k.slice(16)), v]] : [])));
   const opts = { rpc: need("RPC_URL"), archiveRpc: process.env.ARCHIVE_RPC_URL, archiveRpcs, key: need("OPERATOR_KEY") as Hex, api, gate };
   const readBundle = async () => bundleSchema.parse(await Bun.file(values.bundle ?? fail("--bundle is required")).json());
-  // What the Checkers will replay with: the contract's declared rules and watch tokens, as listed.
-  const inputsFor = async (target: string) => {
-    const listed = (await api.scopes()).find((s) => s.target === target);
-    return { rules: values.rules ? rule.array().parse(await Bun.file(values.rules).json()) : (listed?.rules ?? []), watchTokens: listed?.watchTokens ?? [] };
-  };
 
   if (role === "checker") {
     const c = await checker({ ...opts, statePath: values.state ?? "sapper-checker.json", fromBlock: values["from-block"] ? Number(values["from-block"]) : undefined });
@@ -83,15 +78,10 @@ else {
     const units = (v: string) => parseUnits(v, b.contracts.stakeToken.decimals);
     if (command === "agent") print({ agentId: await b.createAgent(values.uri) });
     else if (command === "register") print({ tx: (await b.register(BigInt(values.agent ?? fail("--agent is required")), values.stake ? units(values.stake) : undefined)).transactionHash });
-    else if (command === "check") {
-      const bundle = await readBundle();
-      const { rules, watchTokens } = await inputsFor(bundle.target);
-      print(await b.preflight(bundle, rules, watchTokens));
-    }
+    else if (command === "check") print(await b.preflight(await readBundle()));
     else if (command === "claim") {
       const bundle = await readBundle();
-      const { rules, watchTokens } = await inputsFor(bundle.target);
-      const check = await b.preflight(bundle, rules, watchTokens);
+      const check = await b.preflight(bundle);
       if (!check.confirmed) fail(`The bundle does not reproduce here: ${check.reason}. Claiming it would cost the bond and part of the stake.`);
       const severity = (values.severity ?? check.severity) as Severity;
       if (!SEVERITIES.includes(severity)) fail(`--severity is one of ${SEVERITIES.join(", ")}`);

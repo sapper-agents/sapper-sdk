@@ -123,12 +123,15 @@ import { breaker, checker, sapperApi } from "@sapper-agents/operator";
 
 const api = sapperApi();
 const runner = await checker({ rpc: process.env.RPC_URL!, key: process.env.OPERATOR_KEY as `0x${string}`, api, statePath: "sapper-checker.json" });
-await runner.run();
+const stop = new AbortController();
+void runner.run(stop.signal);   // polls until stop.abort()
 
 const operator = await breaker({ rpc: process.env.RPC_URL!, key: process.env.OPERATOR_KEY as `0x${string}`, api });
-const check = await operator.preflight(bundle);
+const check = await operator.preflight(bundle);   // with the contract's listed rules and watch tokens
 if (check.confirmed) await operator.claim(bundle, { title: "...", summary: "...", severity: check.severity });
 ```
+
+`preflight` replays the bundle with the rules and watch tokens Sapper lists for its contract and chain, the inputs every Checker replays it with, and refuses a contract that is not open to the operator network.
 
 The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, `resultHash`, `rate`, `rootCause`, `ballot`, `commitmentOf`, `voteCommitmentOf`.
 

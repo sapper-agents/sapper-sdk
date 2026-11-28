@@ -15,7 +15,7 @@ const target = (process.argv[2] ?? "").toLowerCase() as Address;
 if (!/^0x[0-9a-f]{40}$/.test(target)) throw new Error("usage: bun example/local-demo.ts <watched contract>");
 
 const net = await api.network();
-const listed = (await api.scopes()).find((s) => s.target === target);
+const listed = (await api.scopes()).find((s) => s.target.toLowerCase() === target && s.chainId === net.chainId);
 if (!listed) throw new Error(`${target} is not open to the operator network`);
 console.log(`${target} is open to the operator network with ${listed.rules.length} declared rule${listed.rules.length === 1 ? "" : "s"}`);
 
@@ -30,7 +30,7 @@ const forkBlock = Number(await createPublicClient({ transport: http(rpc) }).getB
 const withdraw = encodeFunctionData({ abi: parseAbi(["function withdraw(address to, uint256 amount)"]), args: [attacker, parseEther("12")] });
 const bundle: Bundle = { version: 1, chainId: net.chainId, target, forkBlock, attacker, calls: [{ to: target, data: withdraw, value: "0" }], claim: { kind: "balance", token: "eth" } };
 
-const check = await op.preflight(bundle, listed.rules, listed.watchTokens);
+const check = await op.preflight(bundle);
 console.log(`[breaker] preflight: ${check.reason}; rated ${check.severity} on a gain of $${check.gainUsd}`);
 if (!check.confirmed) throw new Error("the bundle does not reproduce");
 const { findingId } = await op.claim(bundle, { title: "Withdraw lost its owner check", summary: "After the latest upgrade any account can withdraw the vault's assets.", severity: check.severity });

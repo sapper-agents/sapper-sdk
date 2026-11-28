@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, http, keccak256, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
+import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { GATES, sapperOn } from "../src/chain";
+import { breaker } from "../src/breaker";
 import { checker } from "../src/checker";
 import { ballot, bundleHash, commitmentOf, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
 import { isTransportError } from "../src/replay/transport";
@@ -287,13 +288,15 @@ test("no bundle on file, or one that is not the claimed one, is voted as a faile
   const bundle = await drain(parseEther("1"));
   const unfiled = await claim(bundle);
   const swapped = await claim(bundle, keccak256(toHex("some other bundle")));
+  const garbled = await claim(bundle);
   packages.set(unfiled, null);
   packages.set(swapped, { bundle, rules: [], watchTokens: [], prices: net.prices });
+  packages.set(garbled, { bundle, rules: [], watchTokens: [], prices: { eth: { usd: "a lot", decimals: 18 } } } as never);
 
   await runner.tick();
   await warp(6 * 60);
   await runner.tick();
-  for (const id of [unfiled, swapped]) expect(await voteOf(id)).toMatchObject({ revealed: true, passed: false, resultHash: UNAVAILABLE });
+  for (const id of [unfiled, swapped, garbled]) expect(await voteOf(id)).toMatchObject({ revealed: true, passed: false, resultHash: UNAVAILABLE });
 }, 120_000);
 
 test("a missed window is reported and never revealed late", async () => {
@@ -351,6 +354,22 @@ test("a dispute ballot keeps, lowers or rejects as a duplicate", () => {
   expect(ballot("Medium", "Medium", false)).toEqual({ ruling: "Keep", severity: "Medium" });
   expect(ballot("Low", "Critical", false)).toEqual({ ruling: "Keep", severity: "Low" });
 });
+
+test("preflight replays with the rules and watch tokens the contract is listed with", async () => {
+  const operators = await deploy(CONTRACTS, "SapperOperators.sol", "SapperOperators", [net.contracts.gate, address(GOV)]);
+  const gateAbiFull = (await Bun.file(new URL("SapperSettlementGate.sol/SapperSettlementGate.json", CONTRACTS)).json()).abi as Abi;
+  await send(GOV, net.contracts.gate, gateAbiFull, "setOperators", [operators.address]);
+  const floor = { id: "assets-floor", description: "The vault keeps at least 1 ETH", lhs: { call: { target: proxy, fn: "totalAssets() view returns (uint256)", args: [] } }, op: ">=" as const, rhs: { const: parseEther("1").toString() } };
+  const listing: Api = { ...api, scopes: async () => [{ target: getAddress(proxy), chainId: CHAIN_ID, since: 1, rulesRoot: `0x${"00".repeat(32)}`, rules: [floor], watchTokens: [] }] };
+  const op = await breaker({ rpc: url, key: KEYS[OTHER]!, api: listing, gate: net.contracts.gate, log: quiet });
+  expect(op.contracts.operators).toBe(operators.address);
+
+  const bundle = await drain(parseEther("12"));
+  const check = await op.preflight(bundle);
+  expect(check).toMatchObject({ confirmed: true, severity: "Critical", broken: ["assets-floor"] });
+  expect(check.measurement.rules.map((r) => r.id)).toEqual(["assets-floor"]);
+  await expect(op.preflight({ ...bundle, chainId: 1 })).rejects.toThrow(`${proxy} on chain 1 is not open to the operator network.`);
+}, 60_000);
 
 async function measure(b: Bundle) {
   const f = await fork({ upstream: url, block: b.forkBlock, chainId: b.chainId });
