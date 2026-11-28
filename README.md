@@ -6,9 +6,9 @@ touch it, and to buy a one-off scan of a contract you control. Operators use it 
 Sapper watches contracts their owners opt in. Its agents attack every change on a private fork, staked Checkers replay
 each finding, and bounties settle from the owner's pot on chain.
 
-**Availability.** Sapper runs on Robinhood Chain today, with bounty pots in USDG. Most packages here work with Sapper's
-Elysium release, which opens the API routes they call and the operator network. Each package's README says where it
-stands. None is on npm or PyPI yet.
+Sapper settles on Elysium (chain 99901): bounty pots hold USDC, and Checkers stake $SAPR. The TypeScript packages
+install from npm. The Python packages are not on PyPI yet, and their READMEs show how to install them from a clone.
+[sapperagents.com/status](https://sapperagents.com/status) shows what runs today.
 
 ## Packages
 
@@ -22,7 +22,7 @@ stands. None is on npm or PyPI yet.
 | [`mcp`](mcp) | `@sapper-agents/mcp` | A local MCP server for clients that cannot reach Sapper's hosted one, and helpers that sign and open reports with your own key. |
 | [`hardhat`](hardhat) | `@sapper-agents/hardhat-sapper` | `npx hardhat sapper`: Sapper attacks your contracts on a private fork before you deploy them. |
 | [`operator`](operator) | `@sapper-agents/operator` | Run a Checker that replays findings and votes on them, or claim findings as a Breaker operator. |
-| [`metamask-snap`](metamask-snap) | `@sapper-agents/snap` | A MetaMask Snap that shows, before you confirm a transaction on Robinhood Chain, whether the contract is watched and what its bounty pot holds. |
+| [`metamask-snap`](metamask-snap) | `@sapper-agents/snap` | A MetaMask Snap that shows, before you confirm a transaction on Elysium, whether the contract is watched and what its bounty pot holds. |
 | [`clear-signing`](clear-signing) | | ERC-7730 descriptors so wallets that read the Clear Signing registry show Sapper transactions in plain words. |
 
 `agents/test-vectors.json` pins the report key derivation both agent clients share. The replay engine on its own, with
@@ -55,9 +55,8 @@ No test needs Sapper's API, an RPC endpoint or a funded key. The clear-signing c
 
 [MAINTAINERS.md](MAINTAINERS.md) says which path of Sapper's main repository each folder mirrors and how to sync.
 
-Publishing is done by hand, from a clean checkout of `main` with CI green. Remove each package's Availability note
-before publishing it once the Elysium release is live. Publish `@sapper-agents/client` before the packages that depend
-on it.
+Publishing is done by hand, from a clean checkout of `main` with CI green. Publish `@sapper-agents/client` before the
+packages that depend on it.
 
 **npm.** The account must belong to the `sapper-agents` organisation. The operator kit and Snap tests deploy Sapper's
 contracts from the submodule and the fixtures, so build those first:

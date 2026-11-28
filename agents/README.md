@@ -2,7 +2,7 @@
 
 Packages that let agents check a contract with Sapper before they touch it, and buy one-off scans of contracts their own wallet controls.
 
-**Availability.** These packages work with Sapper's Elysium release, which opens the routes they call on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. None is on npm or PyPI yet; the Python packages are published with the Elysium release, and each README shows how to install them from this repository until then.
+The TypeScript packages install from npm. The Python packages are not on PyPI yet; each one's README shows how to install it from a clone of this repository.
 
 | Package | Registry | Framework |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Packages that let agents check a contract with Sapper before they touch it, and 
 
 Every adapter calls one of two clients, so the tools read alike in every framework: a free status check, a paid scan for contracts the wallet controls, and a free result check that returns found or not found and the severity.
 
-Both clients read the chain Sapper settles on from `GET /chains` and prove control by signing a challenge from `GET /scan/challenge`. They pay on a lane of Sapper's x402 offer (USDC on Base, USDC or $SAPR on Elysium through Permit2, or the settlement asset where it takes EIP-3009), or with scan time. Until `GET /chains` opens, a client takes the settlement chain from its `chainId` option, or Robinhood Chain on Sapper's own API, and pays the offer's own lane only there.
+Both clients read the chain Sapper settles on from `GET /chains` and prove control by signing a challenge from `GET /scan/challenge`. They pay on a lane of Sapper's x402 offer (USDC on Base, USDC or $SAPR on Elysium through Permit2, or the settlement asset where it takes EIP-3009), or with scan time.
 
 Shared code and fixed vectors keep the clients in step:
 
