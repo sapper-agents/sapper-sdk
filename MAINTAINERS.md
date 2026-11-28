@@ -5,8 +5,10 @@ packages call lives in the monorepo, and the monorepo's own tests run the agent 
 operator kit against it end to end.
 
 Last synced from monorepo commit `a092cbedc4a13ddfdff8726decb09cdaddfa164f`. The `contracts` submodule is
-[sapper-contracts](https://github.com/sapper-agents/sapper-contracts) at the commit `git submodule status` shows, which
-carries the same contracts as that monorepo commit.
+[sapper-contracts](https://github.com/sapper-agents/sapper-contracts) at `e600595`: the code of its `v2.0.0` tag, the
+release deployed on Elysium, with the record of that deployment (`deployments/99901*.json`) beside the record of v1.0.0
+on Robinhood Chain (`deployments/4663.json`). These contracts are newer than that monorepo commit's, so the next sync
+takes a monorepo commit whose `contracts/` matches them.
 
 ## What maps where
 
@@ -28,10 +30,9 @@ Sapper's private descriptor generator.
 The code is the same. These are the only changes, and a sync has to keep them.
 
 - **Paths.** The packages sit one level higher here, so paths that reach the repository root lose one `..`:
-  `metamask-snap/scripts/sync-deployment.mjs`, `metamask-snap/scripts/test-elysium.mjs`,
-  `metamask-snap/test/home.unit.test.ts`, `metamask-snap/test/stack.ts` (which also reads `fixtures` for
-  `services/fixtures`), `clear-signing/prepare.sh` and `operator/test/runner.test.ts` (`fixtures/out` for
-  `services/fixtures/out`).
+  `metamask-snap/scripts/sync-deployment.mjs`, `metamask-snap/test/home.unit.test.ts`, `metamask-snap/test/stack.ts`
+  (which also reads `fixtures` for `services/fixtures`), `clear-signing/prepare.sh` and `operator/test/runner.test.ts`
+  (`fixtures/out` for `services/fixtures/out`).
 - **Hardhat imports.** `../../github-action/src/` is `./action/` in `hardhat/src`, `../action/` in `hardhat/src/tasks`
   and `../src/action/` in `hardhat/test`.
 - **The operator kit's engine.** `operator/src/replay/` is sapper-replay's `src/`, comments included. The monorepo's
@@ -44,11 +45,6 @@ The code is the same. These are the only changes, and a sync has to keep them.
 - **The operator kit's demo.** The monorepo's `example/local-demo.ts` runs on its local stack: its opening comment says
   to start the stack, and it signs with anvil's keys 12 and 13, which that stack registers and funds. This one signs
   with keys 8 and 9.
-- **The contracts the kit knows.** `GATES` in `operator/src/chain.ts` and `ERRORS` in `operator/src/abi.ts` match the
-  contracts each repository carries, and the kit's tests hold them to those. The monorepo's are the Elysium suite: it
-  records the gate on 99901 and four more errors (`BelowMinStake`, `NoRenounce`, `NotEnoughGas`, `UnorderedTable`).
-  The submodule here has neither until it moves to the sapper-contracts commit that records the Elysium deployment;
-  then both lists match the monorepo's.
 - **Comments that named private paths** say the same thing without them: both copies of `pay.ts` (byte for byte the
   sapper-action file, which CI checks), `agents/test-vectors.json`, `agents/typescript/client/test/fake-api.ts`,
   `agents/python/sapper-agents/tests/fake_api.py` and the error message in `agents/typescript/examples/demo.mjs`.
