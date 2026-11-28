@@ -1,10 +1,9 @@
 import { erc20Abi, parseAbi, type Address, type Hex } from "viem";
 import { ATTACKER_ETH, bundle as bundleSchema, bundleHash, type Bundle } from "./bundle";
-import { evaluate, hashJson, operandCall, type Evaluation, type Rule } from "./rules";
+import { evaluate, hashJson, operandCall, readView, type Evaluation, type Rule } from "./rules";
 import { mined, type Fork } from "./anvil";
 import { HYPERCORE_CHAINS, touchedByCall, touchedByTx } from "./hypercore";
 import { applySetup, timelockRoles } from "./timelock";
-import { isTransportError } from "./transport";
 import { hasProbes, prepareProbes, type Seeded } from "./seed";
 
 export type TxResult = { status: "success" | "reverted"; gasUsed: string; created: string | null };
@@ -53,24 +52,15 @@ async function controls(fork: Fork, target: Address, who: Address) {
     { functionName: "hasRole" as const, args: [`0x${"00".repeat(32)}`, who] as const },
   ];
   for (const p of probes) {
-    try {
-      const out = await fork.pub.readContract({ address: target, abi: controlAbi, functionName: p.functionName, args: p.args as never });
-      if (out === true || (typeof out === "string" && out.toLowerCase() === who)) return true;
-    } catch (err) {
-      if (isTransportError(err)) throw err;
-    }
+    const out = await readView(fork.pub, { address: target, abi: controlAbi, functionName: p.functionName, args: p.args });
+    if (out === true || (typeof out === "string" && out.toLowerCase() === who)) return true;
   }
   return false;
 }
 
 async function balanceOf(fork: Fork, token: string, who: Address) {
   if (token === "eth") return (await fork.pub.getBalance({ address: who })).toString();
-  try {
-    return (await fork.pub.readContract({ address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who] })).toString();
-  } catch (err) {
-    if (isTransportError(err)) throw err;
-    return "0";
-  }
+  return ((await readView<bigint>(fork.pub, { address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who] })) ?? 0n).toString();
 }
 
 async function send(fork: Fork, from: Address, calls: Bundle["calls"]) {

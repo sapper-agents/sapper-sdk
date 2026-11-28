@@ -9,7 +9,7 @@ import { GATES, sapperOn } from "../src/chain";
 import { breaker } from "../src/breaker";
 import { checker } from "../src/checker";
 import { ballot, bundleHash, commitmentOf, evaluate, fork, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
-import { isTransportError } from "../src/replay/transport";
+import { isRevert } from "../src/replay/rules";
 
 const CONTRACTS = new URL("../../contracts/out/", import.meta.url);
 const FIXTURES = new URL("../../fixtures/out/", import.meta.url);
@@ -252,13 +252,16 @@ test("a read that fails in transport stops the replay, and a revert or an EVM ha
     await upstream.proc.exited;
     // The fork has not fetched this account yet, so the read goes to the dead upstream.
     const err = await evaluate(f.pub, [read(unread!)]).catch((e) => e);
-    expect(isTransportError(err)).toBe(true);
+    expect(err).toBeInstanceOf(Error);
+    expect(isRevert(err)).toBe(false);
     await expect(timelockRoles(f, unread!, unread!)).rejects.toThrow();
   } finally {
     await f.stop();
     upstream.proc.kill();
   }
-  expect(isTransportError(await f.pub.getBalance({ address: reverts! }).catch((e) => e))).toBe(true);
+  const refused = await f.pub.getBalance({ address: reverts! }).catch((e) => e);
+  expect(refused).toBeInstanceOf(Error);
+  expect(isRevert(refused)).toBe(false);
 }, 60_000);
 
 test("a commit that fails is sent again with the result and salt on file, without replaying again", async () => {
