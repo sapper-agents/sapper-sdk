@@ -55,5 +55,5 @@ export function origin(url: string) {
 export function quiet(err: unknown) {
   const short = (err as { shortMessage?: unknown } | null)?.shortMessage;
   const text = typeof short === "string" ? short : err instanceof Error ? err.message : String(err);
-  return (text.split("\n")[0] ?? "").replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "the endpoint").trim();
+  return (text.split("\n")[0] ?? "").replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+/gi, "the endpoint").trim();
 }

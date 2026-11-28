@@ -64,7 +64,7 @@ function die(message) {
 // One line, with no URL in it: an RPC URL often carries a provider key, and viem's errors quote the URL they called.
 function quiet(err) {
   const text = typeof err?.shortMessage === "string" ? err.shortMessage : err instanceof Error ? err.message : String(err);
-  return (text.split("\n")[0] ?? "").replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "the endpoint").trim();
+  return (text.split("\n")[0] ?? "").replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+/gi, "the endpoint").trim();
 }
 
 // parseArgs explains a mistake in a paragraph and a stack; one line is enough.
