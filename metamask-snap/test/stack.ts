@@ -44,8 +44,8 @@ const ELYSIUM = 99901;
 // Where DeployElysium.s.sol expects Elysium's USDC and Safe's proxy factory.
 const ELYSIUM_USDC = '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65';
 const SAFE_FACTORY = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67';
-// A local Elysium starts near the real chain's height when this was written. Sapper's admin key will
-// have sent other transactions there before the suite; forty stand in for them, which also keeps the
+// A local Elysium starts near the real chain's height (11.9M blocks on 2026-11-28). Sapper's admin key
+// will have sent other transactions there before the suite; forty stand in for them, which also keeps the
 // local addresses clear of the ones the same key produced on Robinhood Chain.
 const LOCAL_ELYSIUM_GENESIS = 12_000_000;
 const LOCAL_ADMIN_NONCE = 40;
@@ -379,7 +379,7 @@ function interfaceOf(root: string): Interface {
   const gate = artifact(root, 'SapperSettlementGate.sol', 'SapperSettlementGate');
   const selector = (a: Artifact, signature: string) => {
     const id = a.methodIdentifiers[signature];
-    if (!id) throw new Error(`the contracts no longer have ${signature}`);
+    if (!id) throw new Error(`the compiled contracts have no ${signature}`);
     return `0x${id}` as Hex;
   };
   const fn = (a: Artifact, name: string) => getAbiItem({ abi: a.abi, name }) as AbiFunction;
