@@ -6,7 +6,6 @@ export const gateAbi = parseAbi([
   "struct Table { uint128 crit; uint128 high; uint128 med; uint128 low; }",
   "struct Bond { address operator; uint8 severity; uint8 status; uint128 amount; Table terms; }",
   "function finding(bytes32 findingId) view returns (Finding)",
-  "function status(bytes32 findingId) view returns (uint8)",
   "function disputeOf(bytes32 findingId) view returns (Dispute)",
   "function postBond(bytes32 findingId, uint8 claimed)",
   "function cancelBond(bytes32 findingId)",
@@ -33,7 +32,6 @@ export const checkerNetAbi = parseAbi([
   "struct Pending { uint64 seedBlock; uint8 size; address[] exclude; }",
   "function pendingRound(bytes32 findingId) view returns (Pending)",
   "function draw(bytes32 findingId)",
-  "function sapperRun(address checker) view returns (bool)",
   "function stakeToken() view returns (address)",
   "function stake(uint256 amount)",
   "function requestUnstake(uint256 amount)",
@@ -46,8 +44,6 @@ export const checkerNetAbi = parseAbi([
   "function reveal(bytes32 findingId, bool passed, bytes32 resultHash, bytes32 salt)",
   "function commitVote(bytes32 findingId, bytes32 commitment)",
   "function revealVote(bytes32 findingId, uint8 ruling, uint8 severity, bytes32 salt)",
-  "event RoundOpened(bytes32 indexed findingId, address[] checkers, uint64 commitEnd, uint64 revealEnd)",
-  "event VoteOpened(bytes32 indexed findingId, address[] checkers, uint64 commitEnd, uint64 revealEnd, uint8 rated, uint8 claim, uint8 claimed)",
 ]);
 
 export const operatorsAbi = parseAbi([
@@ -58,7 +54,6 @@ export const operatorsAbi = parseAbi([
   "function claim(address target, uint64 chainId, uint64 forkBlock, bytes32 bundleHash) returns (bytes32)",
   "function close(bytes32 findingId)",
   "function requestUnregister()",
-  "function cancelUnregister()",
   "function unregister()",
   "function operatorOf(address operator) view returns (Operator)",
   "function claimOf(bytes32 findingId) view returns (Claim)",
@@ -76,6 +71,5 @@ export const potAbi = parseAbi([
 export const identityAbi = parseAbi([
   "function register() returns (uint256)",
   "function register(string agentURI) returns (uint256)",
-  "function ownerOf(uint256 agentId) view returns (address)",
   "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
 ]);

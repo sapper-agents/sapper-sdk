@@ -7,12 +7,6 @@ import type { Fork } from "./anvil";
 export const HYPERCORE_CHAINS = new Set([998, 999, 99901]);
 const SYSTEM = new Set(["0x3333333333333333333333333333333333333333", "0x2222222222222222222222222222222222222222"]);
 
-export const EVM_ONLY = "evm_only";
-export const EVM_ONLY_NOTICE = "This contract calls HyperCore, which a fork cannot copy, so this result reflects EVM state only.";
-
-// What a disclosure or order carries for a finding whose replay touched HyperCore.
-export const evmOnlyLabel = (impact: unknown) => ((impact as { evmOnly?: boolean } | null)?.evmOnly ? { tags: [EVM_ONLY], notice: EVM_ONLY_NOTICE } : {});
-
 export function isHyperCore(address: string) {
   const n = BigInt(address);
   return (n >= 0x800n && n <= 0x8ffn) || SYSTEM.has(address.toLowerCase());
