@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "description": "Shows whether a Robinhood Chain contract you are about to use is watched by Sapper, and what its bounty pot holds.",
+  "description": "Shows whether an Elysium contract you are about to use is watched by Sapper, and what its bounty pot holds.",
   "proposedName": "Sapper",
   "repository": {
     "type": "git",
@@ -8,7 +8,7 @@
     "directory": "metamask-snap"
   },
   "source": {
-    "shasum": "Ad4YUEvMHeE+h4czdY59SVeB0cl5AUCeYg1I3yOZ9FA=",
+    "shasum": "vQa9T4AknDhqUzsgOpN+mtrvGJYTuoZMelHIzUSNp9Q=",
     "location": {
       "npm": {
         "filePath": "dist/bundle.js",

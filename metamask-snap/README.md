@@ -1,6 +1,6 @@
 # Sapper for MetaMask
 
-Before you confirm a transaction on Robinhood Chain, this Snap shows whether the contract is watched by
+Before you confirm a transaction on Elysium, this Snap shows whether the contract is watched by
 [Sapper](https://sapperagents.com) and what its owner's bounty pot holds.
 
 A dapp installs it from npm with:
@@ -21,7 +21,7 @@ repository root first, then `npm ci && npm run build && npm run serve` here. A d
 
 - **Watched or not.** Whether the owner opted the contract in, since when, and which account did. A contract whose
   owner later opted out says so.
-- **The bounty pot.** USDG available for new findings, USDG held for open ones, and the bounty for each severity.
+- **The bounty pot.** USDC available for new findings, USDC held for open ones, and the bounty for each severity.
   An empty pot is flagged: Sapper holds new scans until the owner adds funds. So is a pot whose settlement contract
   has paused new findings.
 - **The record.** Confirmed findings and bounties paid. For an upgradeable contract, when its code last changed,
@@ -37,19 +37,19 @@ On any other network the panel shows one line and reads nothing.
 | Permission | Used for |
 | --- | --- |
 | `endowment:transaction-insight` | Reading the address of the transaction you are about to confirm. |
-| `endowment:ethereum-provider` | Read-only calls to Robinhood Chain through your own MetaMask network connection. |
+| `endowment:ethereum-provider` | Read-only calls to Elysium through your own MetaMask network connection. |
 
 The Snap has no network access and never asks for accounts or signatures. MetaMask gives each Snap its own network
-selection, so reading Robinhood Chain does not switch yours.
+selection, so reading Elysium does not switch yours.
 
 ## Where the figures come from
 
-All reads go to Sapper's contracts on Robinhood Chain (chain 4663), whose addresses are compiled in from
+All reads go to Sapper's contracts on Elysium (chain 99901), whose addresses are compiled in from
 Sapper's deployment record:
 
 | Line | Read |
 | --- | --- |
-| Watched since, opted in by | `SapperScope.entry(target, 4663)` |
+| Watched since, opted in by | `SapperScope.entry(target, 99901)` |
 | Available, held | `SapperBountyPot.unlockedBalance(client)`, `lockedBalance(client)` |
 | Bounty per finding | `SapperBountyPot.table(client)` |
 | Confirmed findings, bounties paid | `FindingClaimed` logs for the target on every settlement contract the pot has used (`SapperBountyPot.gate()` and its `GateSet` logs), then `status(findingId)` on each |
@@ -61,7 +61,7 @@ finding record as unavailable. It never shows a partial count.
 
 ## See what the Snap shows for a contract
 
-`npm run inspect -- <address> [rpc-url]` prints the panel this build shows for a contract on Robinhood Chain, read live
+`npm run inspect -- <address> [rpc-url]` prints the panel this build shows for a contract on Elysium, read live
 through the chain's public RPC, or through the RPC you give. It needs [Bun](https://bun.sh).
 
 ## Generated files

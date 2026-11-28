@@ -1,7 +1,7 @@
 {
   "name": "@sapper-agents/snap",
   "version": "0.1.0",
-  "description": "See in MetaMask whether a Robinhood Chain contract is watched by Sapper and what its bounty pot holds.",
+  "description": "See in MetaMask whether an Elysium contract is watched by Sapper and what its bounty pot holds.",
   "homepage": "https://sapperagents.com",
   "repository": {
     "type": "git",
@@ -16,7 +16,7 @@
     "metamask",
     "snap",
     "transaction-insight",
-    "robinhood-chain",
+    "elysium",
     "sapper"
   ],
   "main": "./dist/bundle.js",

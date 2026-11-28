@@ -118,29 +118,28 @@ describe('choosing the home chain', () => {
   copyFileSync(join(COMMITTED, '4663.json'), join(both, '4663.json'));
   const elysiumFiles = (dir: string) => ['99901.json', '99901.boost.json', '99901.fix-bond.json', '99901.jobs.json'].map((f) => join(dir, f));
 
-  it('is Robinhood Chain while 4663.json exists, with or without a file for Elysium', () => {
-    expect(source({ SNAP_DEPLOYMENTS_DIR: robinhoodOnly })).toMatchObject({ chainId: 4663, local: true });
-    expect(source({ SNAP_DEPLOYMENTS_DIR: both })).toMatchObject({ chainId: 4663, local: true });
+  it('is Elysium while 99901.json exists, with or without a file for Robinhood Chain', () => {
+    expect(source({ SNAP_DEPLOYMENTS_DIR: elysiumOnly })).toMatchObject({ chainId: 99901, local: true, files: elysiumFiles(elysiumOnly) });
+    expect(source({ SNAP_DEPLOYMENTS_DIR: both })).toMatchObject({ chainId: 99901, local: true, files: elysiumFiles(both) });
   });
 
-  it('is Elysium in a folder with only its files', () => {
-    const found = source({ SNAP_DEPLOYMENTS_DIR: elysiumOnly });
-    expect(found.chainId).toBe(99901);
-    expect(found.files).toEqual(elysiumFiles(elysiumOnly));
+  it('is Robinhood Chain in a folder with only its file', () => {
+    expect(source({ SNAP_DEPLOYMENTS_DIR: robinhoodOnly })).toMatchObject({ chainId: 4663, local: true, files: [join(robinhoodOnly, '4663.json')] });
   });
 
   it('follows HOME_CHAIN_ID over the files', () => {
-    expect(source({ SNAP_DEPLOYMENTS_DIR: both, HOME_CHAIN_ID: '4663' }).chainId).toBe(4663);
+    expect(source({ SNAP_DEPLOYMENTS_DIR: both, HOME_CHAIN_ID: '4663' })).toMatchObject({ chainId: 4663, files: [join(both, '4663.json')] });
     expect(source({ SNAP_DEPLOYMENTS_DIR: both, HOME_CHAIN_ID: '99901' })).toMatchObject({ chainId: 99901, files: elysiumFiles(both) });
     expect(() => source({ SNAP_DEPLOYMENTS_DIR: robinhoodOnly, HOME_CHAIN_ID: '99901' })).toThrow(/99901\.json does not exist/u);
+    expect(() => source({ SNAP_DEPLOYMENTS_DIR: elysiumOnly, HOME_CHAIN_ID: '4663' })).toThrow(/4663\.json does not exist/u);
     expect(() => source({ SNAP_DEPLOYMENTS_DIR: both, HOME_CHAIN_ID: '8453' })).toThrow(/not a home chain/u);
   });
 
-  // Elysium's record is committed before Sapper moves there; the move is a change to the generator.
-  it('reads contracts/deployments unless told otherwise, and builds for Robinhood Chain from it', () => {
-    expect(existsSync(join(COMMITTED, '99901.json'))).toBe(true);
-    expect(source({})).toEqual({ chainId: 4663, network: 'Robinhood Chain', local: false, files: [join(COMMITTED, '4663.json')] });
-    expect(source({ HOME_CHAIN_ID: '99901' })).toMatchObject({ chainId: 99901, local: false, files: elysiumFiles(COMMITTED) });
+  // Robinhood Chain's record stays committed after the move, so a build can still ask for it.
+  it('reads contracts/deployments unless told otherwise, and builds for Elysium from it', () => {
+    expect(existsSync(join(COMMITTED, '4663.json'))).toBe(true);
+    expect(source({})).toEqual({ chainId: 99901, network: 'Elysium', local: false, files: elysiumFiles(COMMITTED) });
+    expect(source({ HOME_CHAIN_ID: '4663' })).toEqual({ chainId: 4663, network: 'Robinhood Chain', local: false, files: [join(COMMITTED, '4663.json')] });
   });
 
   it('refuses to release a build from a local folder', () => {
