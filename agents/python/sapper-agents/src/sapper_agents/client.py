@@ -15,7 +15,7 @@ from eth_utils import keccak, to_checksum_address
 from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, SealedBox
 
-from .pay import LANE_KINDS, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
+from .pay import LANE_KINDS, approval, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
 
 DEFAULT_API_URL = "https://api.sapperagents.com"
 #: $25 in micro-dollars, the one-off scan price. A lane that costs more is refused before anything is signed.
@@ -435,7 +435,7 @@ class SapperClient:
         while True:
             code, res, res_headers = self._request("POST", "/scan", json=body, headers=headers)
             if code == 412 and (res or {}).get("approve"):
-                tx = {"chainId": picked.chain_id, "to": to_checksum_address(res["approve"]["to"]), "data": res["approve"]["data"]}
+                tx = self._approval(picked, res["approve"])
                 send = getattr(signer, "send_transaction", None)
                 if not approve or not send or approved:
                     said = str(res.get("error") or "This lane needs a Permit2 approval first.")
@@ -455,6 +455,21 @@ class SapperClient:
                 headers = self._pay(signer, picked, offer.get("resource"))
                 continue
             return self._started(code, res, target, home["chain_id"], picked.label)
+
+    def _approval(self, picked: PaymentLane, asked: Any) -> dict[str, Any]:
+        """The approval Sapper asks for, once it is exactly the Permit2 allowance this payment needs and nothing else."""
+        tx = approval(picked.lane)
+        exact = (
+            picked.kind in ("elysium", "sapr")
+            and isinstance(asked, dict)
+            and str(asked.get("to", "")).lower() == tx["to"].lower()
+            and str(asked.get("data", "")).lower() == tx["data"]
+            and asked.get("value") in (None, 0, "0", "0x0")
+            and asked.get("chainId", tx["chainId"]) == tx["chainId"]
+        )
+        if not exact:
+            raise SapperError("approval_mismatch", f"Sapper asked for an approval other than the one paying {picked.label} needs, which lets Permit2 move exactly that amount of {tx['to']} and sends no value. Nothing was sent and nothing was charged.", 412)
+        return tx
 
     def _started(self, code: int, res: Any, target: str, chain_id: int, paid: str) -> ScanOrder:
         if code == 202:

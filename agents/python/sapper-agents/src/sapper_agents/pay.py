@@ -21,6 +21,7 @@ BASE = "eip155:8453"
 
 LaneKind = Literal["base", "elysium", "sapr", "home"]
 LANE_KINDS: tuple[str, ...] = ("base", "elysium", "sapr", "home")
+APPROVE_SELECTOR = "0x095ea7b3"
 
 EIP3009_TYPES = {
     "TransferWithAuthorization": [
@@ -117,6 +118,12 @@ def lane_text(lane: dict[str, Any], chain_name: Callable[[int], str]) -> str:
     extra = lane.get("extra") or {}
     symbol = _SYMBOLS.get(str(extra.get("name", "")), "USDC" if extra.get("assetTransferMethod") == "permit2" else str(extra.get("name", "USDC")))
     return f"{_units(int(lane['amount']), 6)} {symbol} on {where}"
+
+
+def approval(lane: dict[str, Any]) -> dict[str, Any]:
+    """The one transaction a Permit2 lane may need first: approve(Permit2, the lane's amount) on the lane's token."""
+    data = APPROVE_SELECTOR + PERMIT2[2:].lower().rjust(64, "0") + format(int(lane["amount"]), "064x")
+    return {"chainId": chain_id_of(lane), "to": to_checksum_address(lane["asset"]), "data": data}
 
 
 def payment_typed_data(account: str, lane: dict[str, Any], now: int | None = None) -> tuple[dict[str, Any], dict[str, Any], str, dict[str, Any], dict[str, Any]]:

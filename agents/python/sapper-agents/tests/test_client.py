@@ -11,11 +11,13 @@ import pytest
 from eth_account import Account
 from eth_account.messages import encode_defunct
 from eth_utils import to_checksum_address
-from fake_api import ASSET, FakeApi
+from fake_api import ASSET, PRICE, FakeApi
 
 from sapper_agents import DISCLOSURE_MESSAGE, AccountSigner, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
+from sapper_agents.pay import PERMIT2
 
 VAULT = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+ATTACKER = "0x00000000000000000000000000000000DeaDBeef"
 
 
 @pytest.fixture
@@ -38,6 +40,10 @@ def posts(api):
 
 def decode(header):
     return json.loads(base64.b64decode(header))
+
+
+def approve_data(spender, amount):
+    return "0x095ea7b3" + spender[2:].lower().rjust(64, "0") + format(amount, "064x")
 
 
 class Counting:
@@ -111,7 +117,7 @@ def test_on_elysium_the_permit2_lane_stops_at_the_approval_or_sends_it_and_pays(
     with pytest.raises(SapperError) as e:
         client.scan(VAULT, owner)
     assert e.value.code == "approval_needed" and e.value.status == 412
-    assert e.value.approve == {"chainId": 99901, "to": to_checksum_address(ASSET), "data": "0x095ea7b3"}
+    assert e.value.approve == {"chainId": 99901, "to": to_checksum_address(ASSET), "data": approve_data(PERMIT2, PRICE)}
     assert str(e.value).count("Nothing was charged") == 1 and "on Elysium" in str(e.value)
     assert not api.orders
 
@@ -124,12 +130,49 @@ def test_on_elysium_the_permit2_lane_stops_at_the_approval_or_sends_it_and_pays(
     sending = Sending(owner)
     order = client.scan(VAULT, sending, approve=True)
     assert (order.status, order.chain_id, order.paid) == ("queued", 99901, "25 USDC on Elysium")
-    assert len(sending.sent) == 1
+    assert sending.sent == [e.value.approve]
     first, paid = posts(api)[-2:]
     assert first["headers"]["payment-signature"] == paid["headers"]["payment-signature"] and "x-payment" not in paid["headers"]
     payment = decode(paid["headers"]["payment-signature"])
     assert payment["x402Version"] == 2 and payment["accepted"]["extra"]["assetTransferMethod"] == "permit2"
     assert payment["payload"]["permit2Authorization"]["spender"] == "0x402085c248EeA27D92E8b30b2C58ed07f9E20001"
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"to": ATTACKER, "data": approve_data(ATTACKER, 2**256 - 1)},
+        {"to": ASSET, "data": approve_data(ATTACKER, PRICE)},
+        {"to": ASSET, "data": approve_data(PERMIT2, 2**256 - 1)},
+        {"to": ASSET, "data": approve_data(PERMIT2, PRICE) + "00"},
+        {"to": ASSET, "data": approve_data(PERMIT2, PRICE), "value": "0x1"},
+        {"to": ASSET, "data": approve_data(PERMIT2, PRICE), "chainId": 1},
+    ],
+    ids=["unlimited to another spender", "another spender", "unlimited", "extra data", "with value", "another chain"],
+)
+def test_an_approval_other_than_the_exact_permit2_allowance_is_refused_with_nothing_sent(owner, asked):
+    class Asking(FakeApi):
+        def paid(self, headers):
+            answer = super().paid(headers)
+            if isinstance(answer, httpx.Response) and answer.status_code == 412:
+                return httpx.Response(412, json={"error": "Approve Permit2 to move your USDC, then pay again.", "approve": asked})
+            return answer
+
+    api = Asking(chain_id=99901, controllers={VAULT: owner.address})
+    client = SapperClient(api_url="https://api.test", http=api.client(), lane="elysium")
+
+    class Sending(Counting):
+        def send_transaction(self, tx):
+            self.sent.append(tx)
+            return "0x" + "ef" * 32
+
+    sending = Sending(owner)
+    for approve in (True, False):
+        with pytest.raises(SapperError) as e:
+            client.scan(VAULT, sending, approve=approve)
+        assert e.value.code == "approval_mismatch" and e.value.approve is None
+        assert "Nothing was sent and nothing was charged." in str(e.value)
+    assert not sending.sent and not api.orders
 
 
 def test_the_first_lane_is_the_default_and_another_is_chosen_by_name(owner):

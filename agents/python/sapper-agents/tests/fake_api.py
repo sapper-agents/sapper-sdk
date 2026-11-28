@@ -41,6 +41,12 @@ def _message(target: str, chain_id: int, challenge: str) -> str:
     return f"Sapper one-off scan\nTarget: {target.lower()}\nChain: {chain_id}\nChallenge: {challenge}"
 
 
+def approval(token: str, amount: int) -> dict[str, Any]:
+    """The approval the door asks for: approve(Permit2, amount) on the token, encoded as viem encodes it."""
+    data = "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + format(amount, "064x")
+    return {"to": to_checksum_address(token), "data": data, "spender": PERMIT2}
+
+
 def _recover(domain: dict[str, Any], types: dict[str, Any], primary: str, message: dict[str, Any], signature: str) -> str:
     fields = [("name", "string"), ("version", "string"), ("chainId", "uint256"), ("verifyingContract", "address")]
     full = {"types": {"EIP712Domain": [{"name": k, "type": t} for k, t in fields if k in domain], **types}, "primaryType": primary, "domain": domain, "message": message}
@@ -133,7 +139,7 @@ class FakeApi:
             self.expire = False
             return self.refuse("This $SAPR quote has expired. Nothing was charged. Pay again from this offer.")
         if a["from"].lower() not in self.approved:
-            return httpx.Response(412, json={"error": "Approve Permit2 to move your USDC, then pay again.", "code": "permit2_allowance_required", "approve": {"to": a["permitted"]["token"], "data": "0x095ea7b3", "spender": PERMIT2}})
+            return httpx.Response(412, json={"error": "Approve Permit2 to move your USDC, then pay again.", "code": "permit2_allowance_required", "approve": approval(a["permitted"]["token"], int(a["permitted"]["amount"]))})
         return a["from"]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
