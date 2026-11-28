@@ -47,7 +47,7 @@ git clone --recurse-submodules https://github.com/sapper-agents/sapper-sdk.git
 | `hardhat` | Node 22, Bun 1.3 | `npm ci && npm test` |
 | `operator` | Bun 1.3, Foundry v1.8.1 | see [operator/README.md](operator/README.md#tests) |
 | `metamask-snap` | Node 24, Bun 1.3, Foundry v1.8.1 | `(cd ../contracts && forge soldeer install) && npm ci && npm test` |
-| `clear-signing` | Python 3.12, Node 22, `jq` | `./prepare.sh <registry checkout>` |
+| `clear-signing` | Python 3.12, Node 22, `jq`, Foundry v1.8.1 | `./prepare.sh <registry checkout>`, then `python3 check-abi.py <sapper-contracts v1.0.0 build>` (see [clear-signing/README.md](clear-signing/README.md)) |
 
 No test needs Sapper's API, an RPC endpoint or a funded key. The clear-signing checks read the verified contracts from Sourcify.
 
