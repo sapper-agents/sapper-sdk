@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -18,6 +18,8 @@ const RPC = { 99901: "https://rpc.elysium.kinetiq.xyz", 4663: "https://rpc.mainn
 const DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the key that opens your private Sapper findings. It does not authorize any transaction.";
 // The control proof the API words for a one-off scan. Anything else a server asks SAPPER_KEY to sign is refused.
 const challengeMessage = (target, chainId, challenge) => `Sapper one-off scan\nTarget: ${target}\nChain: ${chainId}\nChallenge: ${challenge}`;
+// A rules file is a JSON array of at most 32 rules, as Sapper takes them; anything larger is refused unread.
+const MAX_RULES_BYTES = 64 * 1024;
 
 const HELP = `sapper-mcp ${VERSION}: Sapper for MCP clients without remote server support, plus local helpers.
 
@@ -40,8 +42,8 @@ Options:
   --approve            for scan: if the lane needs a Permit2 approval first, send it from SAPPER_KEY's wallet
   --rpc <url>          RPC for that approval (default $SAPPER_RPC_URL, else the chain's public endpoint)
   --signature <0x..>   disclosure-key signature, instead of SAPPER_KEY, for key and open
-  --rules <file>       JSON array of invariants to test, for prepare and scan
-  --out <file>         write the opened report to a file instead of stdout
+  --rules <file>       JSON array of invariants to test, for prepare and scan (at most 32, 64 KB)
+  --out <file>         write the opened report to a file readable by you only, instead of stdout
 
 SAPPER_KEY is the private key of the wallet that pays, owns the contract and opens the report.
 It stays on this machine: only signatures leave it, and with --approve the one approval transaction.
@@ -87,8 +89,21 @@ function maxPrice() {
 
 const dollars = (micro) => `$${(Number(micro) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
 
+async function readRules(file) {
+  if ((await stat(file)).size > MAX_RULES_BYTES) die(`${file} is larger than ${MAX_RULES_BYTES / 1024} KB. A scan takes at most 32 rules.`);
+  let rules;
+  try {
+    rules = JSON.parse(await readFile(file, "utf8"));
+  } catch (err) {
+    die(`${file} is not valid JSON: ${err.message}`);
+  }
+  if (!Array.isArray(rules) || rules.length > 32) die(`${file} must hold a JSON array of at most 32 rules.`);
+  return rules;
+}
+
 async function disclosureKey() {
   await sodium.ready;
+  if (opts.signature !== undefined && !/^0x[0-9a-fA-F]{130}$/.test(opts.signature)) die("--signature must be the 65-byte 0x-prefixed signature of the disclosure message.");
   const signature = opts.signature ?? (await account().signMessage({ message: DISCLOSURE_MESSAGE }));
   const kp = sodium.crypto_box_seed_keypair(toBytes(keccak256(signature)));
   return { publicKey: sodium.to_base64(kp.publicKey), secretKey: kp.privateKey };
@@ -102,7 +117,7 @@ async function prepare(client, contract) {
   const me = account();
   const target = contract.toLowerCase();
   const limit = maxPrice();
-  const rules = opts.rules ? JSON.parse(await readFile(opts.rules, "utf8")) : undefined;
+  const rules = opts.rules ? await readRules(opts.rules) : undefined;
   let quote, lane;
   if (opts.lane !== "scan-time") {
     quote = readOffer((await call(client, "sapper_quote", {})).structuredContent);
@@ -178,8 +193,10 @@ async function main() {
         res = await call(client, "sapper_scan", p.args, meta);
       }
       if (res.isError) die(res.structuredContent?.error ?? res.content[0].text);
+      // The payment is in, so a reply without the usual fields still ends without an error.
       const settled = res._meta?.["x402/payment-response"];
-      return console.log(`${res.content[0].text}\nOrder: ${res.structuredContent.scan.order}${settled ? `\nPayment: ${settled.transaction} on ${settled.network}` : ""}`);
+      const order = res.structuredContent?.scan?.order;
+      return console.log([res.content?.[0]?.text ?? "The scan started.", order && `Order: ${order}`, settled && `Payment: ${settled.transaction} on ${settled.network}`].filter(Boolean).join("\n"));
     }
     if (command === "status") return console.log((await call(client, "sapper_scan_status", { order: arg })).content[0].text);
     if (command === "open") {
@@ -190,6 +207,8 @@ async function main() {
       const plain = sodium.to_string(sodium.crypto_box_seal_open(sodium.from_base64(r.report), sodium.from_base64(key.publicKey), key.secretKey));
       const pretty = JSON.stringify(JSON.parse(plain), null, 2);
       if (opts.out) {
+        // mode only applies to a new file, so an existing one is narrowed first.
+        await chmod(opts.out, 0o600).catch((err) => err.code === "ENOENT" || Promise.reject(err));
         await writeFile(opts.out, `${pretty}\n`, { mode: 0o600 });
         return console.log(`Report written to ${opts.out}`);
       }

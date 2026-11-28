@@ -86,3 +86,26 @@ test("an approval other than Permit2 for exactly the payment is refused, with --
     assert.ok(!r.stderr.includes(unlimited));
   }
 });
+
+test("a rules file is capped in size, --signature is checked, and --out is readable by its owner only", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sapper-mcp-"));
+  writeFileSync(join(dir, "rules.json"), JSON.stringify([{ id: "x", description: "y".repeat(70_000) }]));
+  tools = { ...quote(), ...challenge() };
+  const big = await cli(["prepare", TARGET, "--rules", join(dir, "rules.json")]);
+  assert.equal(big.code, 1);
+  assert.match(big.stderr, /larger than 64 KB/);
+  assert.deepEqual(called, []);
+
+  assert.match((await cli(["key", "--signature", "0x1234"])).stderr, /--signature must be the 65-byte/);
+
+  await sodium.ready;
+  const signature = await privateKeyToAccount(KEY).signMessage({ message: DISCLOSURE_MESSAGE });
+  const kp = sodium.crypto_box_seed_keypair(toBytes(keccak256(signature)));
+  const report = sodium.to_base64(sodium.crypto_box_seal(sodium.from_string(JSON.stringify({ order: ORDER, title: "t" })), kp.publicKey));
+  tools = { sapper_report: () => ok({ order: ORDER, status: "finding", ready: true, sealedTo: sodium.to_base64(kp.publicKey), report }) };
+  const out = join(dir, "report.json");
+  writeFileSync(out, "old", { mode: 0o644 });
+  const r = await cli(["open", ORDER, "--out", out, "--signature", signature]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(statSync(out).mode & 0o777, 0o600);
+});
