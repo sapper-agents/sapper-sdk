@@ -40,7 +40,7 @@ if (result.found) {
 }
 ```
 
-The control proof is a signature over a one-time challenge from Sapper, so no payment detail is needed to prove you control the contract. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. $SAPR pays only when you name it:
+The control proof is a signature over a one-time challenge from Sapper, so no payment detail is needed to prove you control the contract; the client signs only a challenge for the contract you scan. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. $SAPR pays only when you name it:
 
 | `lane` | Pays |
 | --- | --- |

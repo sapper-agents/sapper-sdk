@@ -27,6 +27,8 @@ export type FakeOptions = {
   expireFirstQuote?: boolean;
   /** Fields that replace the Permit2 approval the door asks for, as a door that went wrong would. */
   approval?: { to?: string; data?: Hex; value?: string };
+  /** The message the challenge asks the controller to sign, in place of the real one. */
+  challengeMessage?: string;
   /** Lanes in place of the Elysium offer's, and the $SAPR lane's amount and quote. */
   lanes?: (lanes: Record<string, unknown>[]) => Record<string, unknown>[];
 };
@@ -118,7 +120,7 @@ export function fakeApi(options: FakeOptions = {}) {
       if (Number(query.get("chain")) !== chainId) return json({ error: `One-off scans cover contracts on chain ${chainId}.` }, 400);
       const challenge = `0x${crypto.getRandomValues(new Uint8Array(32)).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "")}`;
       challenges.set(challenge, { target, used: false });
-      return json({ challenge, target, chainId, expiresAt: new Date(Date.now() + 600_000).toISOString(), message: message(target, chainId, challenge) });
+      return json({ challenge, target, chainId, expiresAt: new Date(Date.now() + 600_000).toISOString(), message: options.challengeMessage ?? message(target, chainId, challenge) });
     }
     if (method === "POST" && path === "/scan") {
       const issued = challenges.get(body.challenge);

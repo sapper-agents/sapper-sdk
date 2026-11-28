@@ -179,6 +179,10 @@ export function dollarUnits(amount: string) {
   return BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
 }
 
+// The control proof the API words for a one-off scan. Anything else a server asks the controller to sign, the disclosure
+// message among them, is refused.
+const challengeMessage = (target: Address, chainId: number, challenge: string) => `Sapper one-off scan\nTarget: ${target}\nChain: ${chainId}\nChallenge: ${challenge}`;
+
 function address(value: string): Address {
   if (!isAddress(value, { strict: false })) throw new SapperError("invalid_address", `"${value}" is not a contract address.`);
   return value.toLowerCase() as Address;
@@ -346,8 +350,12 @@ export class SapperClient {
     const disclosureKey = options.disclosureKey ?? (await this.disclosureKey(signer)).publicKey;
     const issued = await this.#request(`/scan/challenge?target=${target}&chain=${home.chainId}`);
     if (issued.status !== 200) throw new SapperError(issued.status === 503 ? "unavailable" : "request_failed", issued.body?.error ?? `Sapper did not issue a challenge (HTTP ${issued.status}).`, issued.status);
-    const controlSignature = await signer.signMessage(String(issued.body.message));
-    const body = JSON.stringify({ target, rules: options.rules ?? [], watchTokens: options.watchTokens ?? [], disclosureKey, controller: signer.address, controlSignature, challenge: issued.body.challenge });
+    const challenge = String(issued.body.challenge);
+    if (!/^0x[0-9a-f]{64}$/.test(challenge) || issued.body.message !== challengeMessage(target, home.chainId, challenge)) {
+      throw new SapperError("request_failed", "Sapper asked for a control signature over something other than a one-off scan challenge for this contract, so nothing was signed.");
+    }
+    const controlSignature = await signer.signMessage(challengeMessage(target, home.chainId, challenge));
+    const body = JSON.stringify({ target, rules: options.rules ?? [], watchTokens: options.watchTokens ?? [], disclosureKey, controller: signer.address, controlSignature, challenge });
     const post = (headers: Record<string, string>) => this.#request("/scan", { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
 
     if (!lane) {

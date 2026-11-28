@@ -16,6 +16,8 @@ const VERSION = "0.2.0";
 const RPC = { 99901: "https://rpc.elysium.kinetiq.xyz", 4663: "https://rpc.mainnet.chain.robinhood.com", 8453: "https://base-rpc.publicnode.com" };
 // Must match the message the Sapper console signs; a different message derives a different key.
 const DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the key that opens your private Sapper findings. It does not authorize any transaction.";
+// The control proof the API words for a one-off scan. Anything else a server asks SAPPER_KEY to sign is refused.
+const challengeMessage = (target, chainId, challenge) => `Sapper one-off scan\nTarget: ${target}\nChain: ${chainId}\nChallenge: ${challenge}`;
 
 const HELP = `sapper-mcp ${VERSION}: Sapper for MCP clients without remote server support, plus local helpers.
 
@@ -112,7 +114,11 @@ async function prepare(client, contract) {
     if (costOf(lane) > limit) die(`A scan costs ${dollars(costOf(lane))} on this lane, above --max-price ${dollars(limit)}. Nothing was signed.`);
   }
   const issued = (await call(client, "sapper_scan_challenge", { contract: target })).structuredContent;
-  const args = { contract: target, controller: me.address, controlSignature: await me.signMessage({ message: issued.message }), challenge: issued.challenge, disclosureKey: (await disclosureKey()).publicKey, ...(rules ? { rules } : {}) };
+  const message = challengeMessage(target, issued?.chainId, issued?.challenge);
+  if (!/^0x[0-9a-f]{64}$/.test(String(issued?.challenge)) || !Number.isSafeInteger(issued?.chainId) || issued.message !== message) {
+    die("Sapper asked SAPPER_KEY to sign something other than a one-off scan challenge for this contract, so nothing was signed.");
+  }
+  const args = { contract: target, controller: me.address, controlSignature: await me.signMessage({ message }), challenge: issued.challenge, disclosureKey: (await disclosureKey()).publicKey, ...(rules ? { rules } : {}) };
   if (!lane) return { args: { ...args, scanTime: true }, payment: null, paying: "one scan of your scan time" };
   const { payment } = await signPayment(me, lane);
   return { args, payment, lane, paying: quote.ways?.[quote.accepts.indexOf(lane)] ?? `${lane.amount} on ${lane.network}` };

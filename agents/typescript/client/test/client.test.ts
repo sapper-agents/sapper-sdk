@@ -250,6 +250,19 @@ test("signerFromAccount sends the approval only through an RPC that serves the l
   }
 });
 
+test("the control proof is signed only over the one-off scan challenge, never the disclosure message", async () => {
+  for (const challengeMessage of [DISCLOSURE_MESSAGE, "Sapper one-off scan\nTarget: 0x0000000000000000000000000000000000000001\nChain: 4663\nChallenge: 0x01"]) {
+    const { api, client } = setup({ challengeMessage });
+    const w = counting(signer);
+    const err = await client.scan({ contract: VAULT, signer: w.signer }).catch((e) => e);
+    expect(err).toMatchObject({ code: "request_failed" });
+    expect(err.message).toContain("so nothing was signed");
+    // Two signatures derive the disclosure key; none goes to the control proof.
+    expect(w.calls).toMatchObject({ message: 2, typed: 0 });
+    expect(posts(api)).toHaveLength(0);
+  }
+});
+
 test("$SAPR pays only when chosen, for the amount its quote names, and every lane's window is at most 15 minutes", async () => {
   const saprFirst = (lanes: Record<string, unknown>[]) => [lanes[2]!, ...lanes.slice(0, 2)];
   const first = elysium({ lanes: saprFirst });

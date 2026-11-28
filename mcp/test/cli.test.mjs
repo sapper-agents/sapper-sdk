@@ -53,6 +53,17 @@ function cli(args) {
   });
 }
 
+test("the control proof is signed only over a one-off scan challenge for the contract", async () => {
+  tools = { ...quote(), ...challenge(DISCLOSURE_MESSAGE) };
+  const r = await cli(["prepare", TARGET]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /something other than a one-off scan challenge for this contract, so nothing was signed/);
+  tools = { ...quote(), ...challenge() };
+  const good = await cli(["prepare", TARGET]);
+  assert.equal(good.code, 0, good.stderr);
+  assert.equal(JSON.parse(good.stdout).challenge, CHALLENGE);
+});
+
 test("--max-price stops a dearer lane before anything is signed, and a v1 offer's price is read", async () => {
   const { amount, ...v1 } = { ...usdc, amount: undefined, maxAmountRequired: "30000000" };
   tools = { ...quote([v1]), ...challenge() };
