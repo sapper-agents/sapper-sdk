@@ -6,18 +6,22 @@ Run a Sapper Checker, or claim findings as a Breaker operator. You put $SAPR at 
 
 Outside operators work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
 
-**Availability.** The operator network opens with Sapper's Elysium release, where Checkers and operators stake $SAPR and verified work is paid in USDC. Until then `info` and `scopes` say the network is not open yet, and on Robinhood Chain the kit says the operator network is not on that chain. This kit is not on npm yet.
-
 The kit holds the replay engine every Checker runs (the same engine and formats as [sapper-replay](https://github.com/sapper-agents/sapper-replay)), a runner that commits and reveals for you, and a claim client for Breakers.
 
 ## Requirements
 
 - [Bun](https://bun.sh) 1.3 or later.
 - [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the kit refuses any other `anvil`. If another one comes first on your `PATH`, set `ANVIL_BIN` to the 1.8.1 binary.
-- An RPC endpoint for Sapper's home chain, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
-- A funded key: gas for the home chain and $SAPR for the stake.
+- An RPC endpoint for Sapper's home chain, Elysium (chain 99901), and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
+- A funded key: HYPE for gas on Elysium and $SAPR for the stake.
 
-Install it from a clone of this repository:
+Install the kit from npm. It runs on Bun:
+
+```sh
+npm install -g @sapper-agents/operator    # puts sapper-operator on your PATH
+```
+
+To run it from a clone of this repository instead:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -25,7 +29,9 @@ cd sapper-sdk/operator && bun install
 bun link                                  # puts sapper-operator in ~/.bun/bin
 ```
 
-Or skip the link and run it from the folder: `bun run src/cli.ts <command>`. Then set:
+Or skip the link and run it from the folder: `bun run src/cli.ts <command>`.
+
+Then set:
 
 ```sh
 export OPERATOR_KEY=0x...                 # the key that holds your stake, 64 hex characters, 0x optional
@@ -150,7 +156,7 @@ The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, 
 
 ## Example
 
-`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`), which opens with the Elysium release, and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. On a chain the kit has no record of, set `SAPPER_GATE` to Sapper's settlement gate there. It signs with anvil's development keys 8 and 9, which a default anvil funds. Until the API opens, `bun test` (below) runs the same flow in-process against Sapper's contracts on a local chain.
+`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`) and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. On a chain the kit has no record of, set `SAPPER_GATE` to Sapper's settlement gate there. It signs with anvil's development keys 8 and 9, which a default anvil funds. Without the API, `bun test` (below) runs the same flow in-process against Sapper's contracts on a local chain.
 
 ## Tests
 
