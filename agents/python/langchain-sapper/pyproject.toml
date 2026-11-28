@@ -30,6 +30,9 @@ Issues = "https://github.com/sapper-agents/sapper-sdk/issues"
 [tool.hatch.build.targets.wheel]
 packages = ["langchain_sapper"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["tests"]
+
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
 
