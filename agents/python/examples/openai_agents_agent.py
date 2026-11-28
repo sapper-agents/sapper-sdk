@@ -2,16 +2,14 @@
 
 import asyncio
 import json
+import sys
 
 from agents.tool_context import ToolContext
-from eth_account import Account
 
-from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, reply, report, reserve_rule, title, until
-from sapper_agents import SapperClient, signer_from_account
+from demo import APPROVE, OWN, WATCHED, call, connect, reply, report, reserve_rule, title, until
 from sapper_agents.openai_agents import sapper_tools
 
-wallet = signer_from_account(Account.from_key(KEY), {CHAIN_ID: RPC})
-client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
+client, chain_id, wallet = connect()
 tools = {t.name: t for t in sapper_tools(client=client, signer=wallet, approve=APPROVE)}
 calls = iter(range(1, 1000))
 
@@ -24,8 +22,11 @@ def run(name: str, args: dict) -> dict:
 
 
 title(f"OpenAI Agents SDK agent {wallet.address}, tools: {', '.join(tools)}")
-run("sapper_check_contract", {"contract": WATCHED, "chain_id": CHAIN_ID})
-run("sapper_check_contract", {"contract": OWN, "chain_id": CHAIN_ID})
-order = run("sapper_scan_contract", {"contract": OWN, "rules": [{**reserve_rule(OWN), "severity": None}]})["order"]
+run("sapper_check_contract", {"contract": WATCHED, "chain_id": chain_id})
+run("sapper_check_contract", {"contract": OWN, "chain_id": chain_id})
+started = run("sapper_scan_contract", {"contract": OWN, "rules": [{**reserve_rule(OWN), "severity": None}]})
+if "order" not in started:
+    sys.exit(1)
+order = started["order"]
 until(lambda: run("sapper_scan_result", {"order": order}), lambda r: r.get("done") and (r.get("report_ready") or not r.get("found")))
 report(client.open_report(order, wallet))

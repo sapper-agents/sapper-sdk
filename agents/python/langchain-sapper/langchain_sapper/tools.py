@@ -2,52 +2,29 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Union
 
 from langchain_core.callbacks import CallbackManagerForToolRun
 from langchain_core.tools import BaseTool, BaseToolkit
-from pydantic import BaseModel, ConfigDict, Field
-from sapper_agents import Rule, SapperClient, SapperError
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sapper_agents import SapperClient
+from sapper_agents.client import check_signer
 from sapper_agents.text import (
-    ARG_CHAIN_ID,
-    ARG_CONTRACT,
-    ARG_ORDER,
-    ARG_RULES,
-    ARG_SCAN_TIME,
     CHECK_CONTRACT_STATUS,
     GET_SCAN_RESULT,
     SCAN_CONTRACT,
-    clean_rules,
-    error_text,
+    CheckContractArgs,
+    ScanContractArgs,
+    ScanResultArgs,
+    input_error_text,
     order_output,
     result_output,
     status_output,
+    tool_result,
 )
 
-_ADDRESS = r"^0x[0-9a-fA-F]{40}$"
-
-
-def _run(fn: Callable[[], dict[str, Any]]) -> str:
-    try:
-        return json.dumps(fn())
-    except SapperError as err:
-        return error_text(err)
-
-
-class CheckContractInput(BaseModel):
-    contract: str = Field(description=ARG_CONTRACT, pattern=_ADDRESS)
-    chain_id: Optional[int] = Field(default=None, description=ARG_CHAIN_ID)
-
-
-class ScanContractInput(BaseModel):
-    contract: str = Field(description=ARG_CONTRACT, pattern=_ADDRESS)
-    rules: Optional[list[Rule]] = Field(default=None, description=ARG_RULES)
-    scan_time: Optional[bool] = Field(default=None, description=ARG_SCAN_TIME)
-
-
-class ScanResultInput(BaseModel):
-    order: str = Field(description=ARG_ORDER)
+# Arguments that do not fit the schema come back as text that starts with "Sapper: ", as every refusal does.
+ValidationHandler = Union[bool, str, Callable[..., str], None]
 
 
 class SapperCheckContractTool(BaseTool):
@@ -56,11 +33,12 @@ class SapperCheckContractTool(BaseTool):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     name: str = "sapper_check_contract"
     description: str = CHECK_CONTRACT_STATUS
-    args_schema: type[BaseModel] = CheckContractInput
+    args_schema: type[BaseModel] = CheckContractArgs
+    handle_validation_error: ValidationHandler = input_error_text
     client: SapperClient = Field(default_factory=SapperClient, exclude=True)
 
     def _run(self, contract: str, chain_id: Optional[int] = None, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
-        return _run(lambda: status_output(self.client.status(contract, chain_id)))
+        return tool_result(lambda: self.client.status(contract, chain_id), status_output)
 
 
 class SapperScanContractTool(BaseTool):
@@ -69,13 +47,19 @@ class SapperScanContractTool(BaseTool):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     name: str = "sapper_scan_contract"
     description: str = SCAN_CONTRACT
-    args_schema: type[BaseModel] = ScanContractInput
+    args_schema: type[BaseModel] = ScanContractArgs
+    handle_validation_error: ValidationHandler = input_error_text
     client: SapperClient = Field(default_factory=SapperClient, exclude=True)
     signer: Any = Field(exclude=True, description="The wallet that controls the contracts and pays, a sapper_agents.Signer")
     approve: bool = Field(default=False, exclude=True, description="Send the one Permit2 approval a lane may need, for the exact amount")
 
+    @field_validator("signer")
+    @classmethod
+    def _signer(cls, value: Any) -> Any:
+        return check_signer(value)
+
     def _run(self, contract: str, rules: Optional[list[Any]] = None, scan_time: Optional[bool] = None, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
-        return _run(lambda: order_output(self.client.scan(contract, self.signer, rules=clean_rules(rules), pay="scan-time" if scan_time else "x402", approve=self.approve)))
+        return tool_result(lambda: self.client.scan(contract, self.signer, rules=rules, pay="scan-time" if scan_time else "x402", approve=self.approve), order_output)
 
 
 class SapperScanResultTool(BaseTool):
@@ -84,20 +68,38 @@ class SapperScanResultTool(BaseTool):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     name: str = "sapper_scan_result"
     description: str = GET_SCAN_RESULT
-    args_schema: type[BaseModel] = ScanResultInput
+    args_schema: type[BaseModel] = ScanResultArgs
+    handle_validation_error: ValidationHandler = input_error_text
     client: SapperClient = Field(default_factory=SapperClient, exclude=True)
 
     def _run(self, order: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
-        return _run(lambda: result_output(self.client.scan_result(order)))
+        return tool_result(lambda: self.client.scan_result(order), result_output)
 
 
 class SapperToolkit(BaseToolkit):
-    """All Sapper tools. Without a signer the agent gets the free tools only."""
+    """All Sapper tools. Without a signer the agent gets the free tools only.
+
+    Takes `client`, `signer` and `approve`. The price limit and the lane are settings of the client:
+    `SapperToolkit(client=SapperClient(max_price=..., lane=...), signer=wallet)`."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
     client: SapperClient = Field(default_factory=SapperClient)
     signer: Optional[Any] = Field(default=None, description="A sapper_agents.Signer; adds the paid scan tool")
     approve: bool = Field(default=False, description="Let the scan tool send the one Permit2 approval a lane may need")
+
+    def __init__(self, **kwargs: Any) -> None:
+        unknown = [repr(k) for k in kwargs if k not in type(self).model_fields]
+        if unknown:
+            raise TypeError(
+                f"SapperToolkit() got an unexpected keyword argument{'s' if len(unknown) > 1 else ''} {', '.join(unknown)}. It takes client, signer and approve; "
+                "max_price and lane are SapperClient settings: SapperToolkit(client=SapperClient(max_price=..., lane=...), signer=wallet)."
+            )
+        super().__init__(**kwargs)
+
+    @field_validator("signer")
+    @classmethod
+    def _signer(cls, value: Any) -> Any:
+        return None if value is None else check_signer(value)
 
     def get_tools(self) -> list[BaseTool]:
         tools: list[BaseTool] = [SapperCheckContractTool(client=self.client), SapperScanResultTool(client=self.client)]

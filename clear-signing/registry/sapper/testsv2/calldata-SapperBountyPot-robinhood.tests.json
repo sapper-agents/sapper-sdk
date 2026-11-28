@@ -45,11 +45,11 @@
       }
     },
     {
-      "description": "Set the default bounty prices",
+      "description": "Set the bounty table to the default prices",
       "rawTx": "0x02f8ab821237038084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80b88407a86ac900000000000000000000000000000000000000000000000000000002540be400000000000000000000000000000000000000000000000000000000009502f900000000000000000000000000000000000000000000000000000000001dcd65000000000000000000000000000000000000000000000000000000000000000000c0",
       "expected": {
-        "intent": "Set bounty prices",
-        "interpolatedIntent": "Set Critical to 10000 USDG",
+        "intent": "Set bounty table",
+        "interpolatedIntent": "Set all four bounty prices",
         "owner": "Sapper",
         "fields": [
           { "label": "Critical", "value": "10000 USDG" },

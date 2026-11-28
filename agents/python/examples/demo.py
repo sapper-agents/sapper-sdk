@@ -4,17 +4,45 @@ import json
 import os
 import time
 
-import httpx
+from sapper_agents import AccountSigner, SapperClient, SapperError, signer_from_key
+
+NEEDED = {
+    "AGENT_KEY": "the private key of the wallet that owns OWN",
+    "WATCHED": "a contract Sapper watches",
+    "OWN": "a contract the agent's wallet owns or administers",
+}
+
+
+def _needed(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise SystemExit(f"Set {name} to {NEEDED[name]}.")
+    return value
+
 
 API = os.environ.get("SAPPER_API_URL", "https://api.sapperagents.com")
-# The chain Sapper settles on, where one-off scans run, unless SAPPER_CHAIN_ID names another.
-CHAIN_ID = int(os.environ.get("SAPPER_CHAIN_ID") or httpx.get(f"{API}/chains").json()["settlement"])
+# Unset, the chain Sapper settles on, where one-off scans run, read from the API when the agent starts.
+CHAIN_ID = int(os.environ["SAPPER_CHAIN_ID"]) if os.environ.get("SAPPER_CHAIN_ID") else None
 LANE = os.environ.get("SAPPER_LANE")
 APPROVE = os.environ.get("SAPPER_APPROVE_PERMIT2") == "true"
-RPC = os.environ.get("RPC_URL", "http://127.0.0.1:8545")
-KEY = os.environ["AGENT_KEY"]
-WATCHED = os.environ["WATCHED"]
-OWN = os.environ["OWN"]
+RPC = os.environ.get("RPC_URL")
+KEY = _needed("AGENT_KEY")
+WATCHED = _needed("WATCHED")
+OWN = _needed("OWN")
+
+
+def connect() -> tuple[SapperClient, int, AccountSigner]:
+    """The client, the chain one-off scans run on, and the agent's wallet, or one line on what is missing."""
+    try:
+        client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
+        chain_id = CHAIN_ID or client.home()["chain_id"]
+    except SapperError as err:
+        raise SystemExit(f"Sapper: {err}") from None
+    try:
+        wallet = signer_from_key(KEY, {chain_id: RPC} if RPC else None)
+    except SapperError:
+        raise SystemExit("AGENT_KEY is not a private key: it needs 64 hex characters, with or without 0x.") from None
+    return client, chain_id, wallet
 
 
 def reserve_rule(vault: str) -> dict:
@@ -44,11 +72,14 @@ def reply(out: str) -> dict:
     return data
 
 
-def until(fn, done, every: float = 3):
+def until(fn, done, every: float = 3, timeout: float = 1200):
+    deadline = time.monotonic() + timeout
     while True:
         out = fn()
         if done(out):
             return out
+        if time.monotonic() > deadline:
+            raise SystemExit(f"No result within {timeout / 60:.0f} minutes. Follow the order later with the scan result tool.")
         time.sleep(every)
 
 

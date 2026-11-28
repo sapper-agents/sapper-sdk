@@ -27,6 +27,7 @@ BASE_PAYEE = "0x000000000000000000000000000000000000ba5e"
 ASSET = "0x00000000000000000000000000000000000Ca5A0"
 USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 SAPR = "0x00000000000000000000000000000000000005a9"
+SAPR_AMOUNT = "5000000000000000000000000"
 
 
 def _b64url(data: bytes) -> str:
@@ -39,6 +40,12 @@ def _b64(value: Any) -> str:
 
 def _message(target: str, chain_id: int, challenge: str) -> str:
     return f"Sapper one-off scan\nTarget: {target.lower()}\nChain: {chain_id}\nChallenge: {challenge}"
+
+
+def approval(token: str, amount: int) -> dict[str, Any]:
+    """The approval the door asks for: approve(Permit2, amount) on the token, encoded as viem encodes it."""
+    data = "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + format(amount, "064x")
+    return {"to": to_checksum_address(token), "data": data, "spender": PERMIT2}
 
 
 def _recover(domain: dict[str, Any], types: dict[str, Any], primary: str, message: dict[str, Any], signature: str) -> str:
@@ -57,7 +64,9 @@ class FakeApi:
         approved: list[str] | None = None,
         scan_time: dict[str, int] | None = None,
         expire_first_quote: bool = False,
+        answers: dict[str, httpx.Response] | None = None,
     ):
+        """`answers` replaces the answer to every path that fully matches one of its patterns."""
         self.chain_id, self.price = chain_id, price
         self.elysium = chain_id == 99901
         self.controllers = {k.lower(): v.lower() for k, v in (controllers or {}).items()}
@@ -65,6 +74,7 @@ class FakeApi:
         self.approved = {a.lower() for a in approved or []}
         self.scan_time = {k.lower(): v for k, v in (scan_time or {}).items()}
         self.expire = expire_first_quote
+        self.answers = answers or {}
         self.orders: dict[str, dict[str, Any]] = {}
         self.challenges: dict[str, dict[str, Any]] = {}
         self.calls: list[dict[str, Any]] = []
@@ -76,14 +86,14 @@ class FakeApi:
 
     def v2(self) -> dict[str, Any]:
         self.quotes += 1
-        quote = {"id": f"q-{self.quotes}", "charged": "20000000", "decimals": 18, "discountBps": 2000}
+        quote = {"id": f"q-{self.quotes}", "charged": "20000000", "amount": SAPR_AMOUNT, "decimals": 18, "discountBps": 2000}
         return {
             "x402Version": 2,
             "resource": {"url": "https://api.test/scan", "description": "One-off Sapper scan", "mimeType": "application/json"},
             "accepts": [
                 {"scheme": "exact", "network": "eip155:8453", "amount": str(self.price), "asset": to_checksum_address(USDC_BASE), "payTo": to_checksum_address(BASE_PAYEE), "maxTimeoutSeconds": 600, "extra": {"name": "USD Coin", "version": "2"}},
                 {"scheme": "exact", "network": "eip155:99901", "amount": str(self.price), "asset": to_checksum_address(ASSET), "payTo": to_checksum_address(TREASURY), "maxTimeoutSeconds": 300, "extra": {"assetTransferMethod": "permit2", "name": "USDC", "version": "1"}},
-                {"scheme": "exact", "network": "eip155:99901", "amount": "5000000000000000000000000", "asset": to_checksum_address(SAPR), "payTo": to_checksum_address(TREASURY), "maxTimeoutSeconds": 300, "extra": {"assetTransferMethod": "permit2", "quote": quote}},
+                {"scheme": "exact", "network": "eip155:99901", "amount": SAPR_AMOUNT, "asset": to_checksum_address(SAPR), "payTo": to_checksum_address(TREASURY), "maxTimeoutSeconds": 300, "extra": {"assetTransferMethod": "permit2", "quote": quote}},
                 {"scheme": "exact", "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "amount": str(self.price), "asset": "EPjFWdd5AufqSSqeM2qJxwqv9ZTLVpbjq9uNnTXu9WBQ", "payTo": "F9s4v4sCurY7QbMNkqC26TmSQ1D6cCVbwsmkJoB68kgM", "maxTimeoutSeconds": 600, "extra": {"feePayer": "F9s4v4sCurY7QbMNkqC26TmSQ1D6cCVbwsmkJoB68kgM"}},
             ],
         }
@@ -133,13 +143,16 @@ class FakeApi:
             self.expire = False
             return self.refuse("This $SAPR quote has expired. Nothing was charged. Pay again from this offer.")
         if a["from"].lower() not in self.approved:
-            return httpx.Response(412, json={"error": "Approve Permit2 to move your USDC, then pay again.", "code": "permit2_allowance_required", "approve": {"to": a["permitted"]["token"], "data": "0x095ea7b3", "spender": PERMIT2}})
+            return httpx.Response(412, json={"error": "Approve Permit2 to move your USDC, then pay again.", "code": "permit2_allowance_required", "approve": approval(a["permitted"]["token"], int(a["permitted"]["amount"]))})
         return a["from"]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
         body = json.loads(request.content) if request.content else None
         self.calls.append({"method": method, "path": path, "headers": dict(request.headers), "body": body})
+        fixed = next((answer for pattern, answer in self.answers.items() if re.fullmatch(pattern, path)), None)
+        if fixed is not None:
+            return fixed
         if method == "GET" and path == "/chains":
             return httpx.Response(200, json={"settlement": self.chain_id, "chains": [{"id": self.chain_id, "name": "Elysium" if self.elysium else "Robinhood Chain", "settlement": True}]})
         if method == "GET" and (m := re.fullmatch(r"/contracts/(\d+)/(0x[0-9a-fA-F]{40})", path)):

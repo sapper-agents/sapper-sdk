@@ -1,0 +1,62 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperCheckerNet",
+    "contract": { "deployments": [{ "chainId": 4663, "address": "0x55457b1EC47755f1ACed7d6CC7c2FA90f173Ed1e" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Checker Network",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-19T00:36:55Z" },
+    "constants": { "asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168" }
+  },
+  "display": {
+    "definitions": { "asset": { "format": "tokenAmount", "params": { "token": "$.metadata.constants.asset" } } },
+    "formats": {
+      "stake(uint256 amount)": {
+        "$id": "stake",
+        "intent": "Stake as a Checker",
+        "interpolatedIntent": "Stake {amount} as a Checker",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "requestUnstake(uint256 amount)": {
+        "$id": "requestUnstake",
+        "intent": "Start unstaking",
+        "interpolatedIntent": "Start unstaking {amount}",
+        "fields": [{ "path": "amount", "label": "Amount", "$ref": "$.display.definitions.asset" }]
+      },
+      "withdrawStake()": { "$id": "withdrawStake", "intent": "Withdraw stake", "interpolatedIntent": "Withdraw stake after cooldown", "fields": [] },
+      "commit(bytes32 findingId,bytes32 commitment)": {
+        "$id": "commit",
+        "intent": "Commit replay vote",
+        "interpolatedIntent": "Commit a sealed replay vote",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          { "path": "commitment", "label": "Sealed vote", "format": "raw", "visible": "never" }
+        ]
+      },
+      "reveal(bytes32 findingId,bool passed,bytes32 resultHash,bytes32 salt)": {
+        "$id": "reveal",
+        "intent": "Reveal replay vote",
+        "interpolatedIntent": "Reveal a sealed replay vote",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          { "path": "passed", "label": "Finding reproduced", "format": "raw" },
+          {
+            "path": "resultHash",
+            "label": "Result hash",
+            "format": "raw",
+            "visible": { "ifNotIn": ["0x0000000000000000000000000000000000000000000000000000000000000000"] }
+          },
+          { "path": "salt", "label": "Salt", "format": "raw", "visible": "never" }
+        ]
+      },
+      "finalize(bytes32 findingId)": {
+        "$id": "finalize",
+        "intent": "Close replay vote",
+        "interpolatedIntent": "Close the vote on a finding",
+        "fields": [{ "path": "findingId", "label": "Finding ID", "format": "raw" }]
+      }
+    }
+  }
+}

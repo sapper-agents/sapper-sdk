@@ -1,15 +1,15 @@
 """LangChain tools run by LangGraph's ToolNode, the same runner a model-driven agent uses, with no model attached."""
 
-from eth_account import Account
+import sys
+
 from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from demo import API, APPROVE, CHAIN_ID, KEY, LANE, RPC, OWN, WATCHED, call, reply, report, reserve_rule, title, until
-from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
+from demo import APPROVE, OWN, WATCHED, call, connect, reply, report, reserve_rule, title, until
+from langchain_sapper import SapperToolkit
 
-wallet = signer_from_account(Account.from_key(KEY), {CHAIN_ID: RPC})
-client = SapperClient(api_url=API, chain_id=CHAIN_ID, lane=LANE)
+client, chain_id, wallet = connect()
 tools = SapperToolkit(client=client, signer=wallet, approve=APPROVE).get_tools()
 
 graph = StateGraph(MessagesState)
@@ -27,8 +27,11 @@ def run(name: str, args: dict) -> dict:
 
 
 title(f"LangChain agent {wallet.address}, tools: {', '.join(t.name for t in tools)}")
-run("sapper_check_contract", {"contract": WATCHED, "chain_id": CHAIN_ID})
-run("sapper_check_contract", {"contract": OWN, "chain_id": CHAIN_ID})
-order = run("sapper_scan_contract", {"contract": OWN, "rules": [reserve_rule(OWN)]})["order"]
+run("sapper_check_contract", {"contract": WATCHED, "chain_id": chain_id})
+run("sapper_check_contract", {"contract": OWN, "chain_id": chain_id})
+started = run("sapper_scan_contract", {"contract": OWN, "rules": [reserve_rule(OWN)]})
+if "order" not in started:
+    sys.exit(1)
+order = started["order"]
 until(lambda: run("sapper_scan_result", {"order": order}), lambda r: r.get("done") and (r.get("report_ready") or not r.get("found")))
 report(client.open_report(order, wallet))

@@ -39,8 +39,8 @@
       },
       "setTable((uint128 crit,uint128 high,uint128 med,uint128 low) t)": {
         "$id": "setTable",
-        "intent": "Set bounty prices",
-        "interpolatedIntent": "Set Critical to {t.crit}",
+        "intent": "Set bounty table",
+        "interpolatedIntent": "Set all four bounty prices",
         "fields": [
           { "path": "t.crit", "label": "Critical", "$ref": "$.display.definitions.asset" },
           { "path": "t.high", "label": "High", "$ref": "$.display.definitions.asset" },

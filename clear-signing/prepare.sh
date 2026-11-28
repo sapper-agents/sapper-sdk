@@ -8,8 +8,9 @@
 # node 22+ and jq. The erc7730 linter goes in a virtualenv at $CS_VENV (default $TMPDIR/erc7730-venv).
 #
 # SOURCIFY_RUNNER (the built dist/cli.js of sourcifyeth/clear-signing-test-runner) and CS_TEST (the cs-test binary
-# of llbartekll/clear-signing) also render every test case with both of the registry's test runners. Both are
-# required checks on a pull request. RENDERED=<file> then writes every case, its status and its rendering there.
+# of llbartekll/clear-signing) render every test case with the registry's two test runners, both required checks on
+# a pull request. Each one left unset is skipped, with a line naming the commit the registry's CI builds it from.
+# With both, RENDERED=<file> writes every case, its status and its rendering there.
 #
 # REHEARSAL_DEPLOYMENTS=<folder> is for a rehearsal against a deployment that is on no public chain: the linter then
 # reads the ABIs of that folder's Elysium contracts from contracts/out, where it would ask Sourcify. A pull request
@@ -90,28 +91,51 @@ for f in "$entity"/calldata-*.json; do
   fi
 done
 
-if [ -n "${SOURCIFY_RUNNER:-}" ] && [ -n "${CS_TEST:-}" ]; then
+# The repository and commit of a test runner, as the registry's CI checks it out.
+pinned() {
+  local action="$registry/.github/actions/$1/action.yml"
+  echo "$(sed -n 's/^ *repository: *//p' "$action" | head -1) at $(sed -n 's/^ *ref: *\([0-9a-f]\{12\}\)[0-9a-f]*[^#]*#* *\(.*\)$/\1 (\2)/p' "$action" | head -1)"
+}
+runners=()
+if [ -n "${SOURCIFY_RUNNER:-}" ]; then runners+=(ts); else
+  echo "skipped Sourcify's test runner: set SOURCIFY_RUNNER to the built dist/cli.js of $(pinned run-sourcify-tests), the commit the registry's CI uses"
+fi
+if [ -n "${CS_TEST:-}" ]; then runners+=(rs); else
+  echo "skipped the Rust test runner: set CS_TEST to the cs-test binary of $(pinned run-rust-tests), the commit the registry's CI uses"
+fi
+
+if [ ${#runners[@]} -gt 0 ]; then
   echo "== test runners"
   out=$(mktemp -d)
   for t in "$entity"/testsv2/*.tests.json; do
     n=$(basename "$t" .tests.json)
-    node "$SOURCIFY_RUNNER" "$registry/$t" --output "$out/ts__$n.json" >/dev/null
-    "$CS_TEST" run "$registry/$t" --registry "$registry/registry" --output "$out/rs__$n.json" >/dev/null 2>&1
-    for r in "$out/ts__$n.json" "$out/rs__$n.json"; do
-      echo "$n $(jq -r .implementation "$r"): $(jq -r '[.cases[] | .status] | group_by(.) | map("\(length) \(.[0])") | join(", ")' "$r")"
-      [ "$(jq '[.cases[] | select(.status != "pass")] | length' "$r")" = 0 ] || { jq -r '.cases[] | select(.status != "pass") | "  \(.description): \(.message)"' "$r" >&2; exit 1; }
+    results=()
+    for r in "${runners[@]}"; do
+      if [ "$r" = ts ]; then
+        node "$SOURCIFY_RUNNER" "$registry/$t" --output "$out/ts__$n.json" >/dev/null
+      else
+        "$CS_TEST" run "$registry/$t" --registry "$registry/registry" --output "$out/rs__$n.json" >/dev/null 2>&1
+      fi
+      f="$out/${r}__$n.json"
+      results+=("$f")
+      echo "$n $(jq -r .implementation "$f"): $(jq -r '[.cases[] | .status] | group_by(.) | map("\(length) \(.[0])") | join(", ")' "$f")"
+      [ "$(jq '[.cases[] | select(.status != "pass")] | length' "$f")" = 0 ] || { jq -r '.cases[] | select(.status != "pass") | "  \(.description): \(.message)"' "$f" >&2; exit 1; }
     done
     jq -s --arg n "$n" '{ ($n): [range(0; .[0].cases | length) as $i | {
       case: .[0].cases[$i].description,
-      status: { (.[0].implementation): .[0].cases[$i].status, (.[1].implementation): .[1].cases[$i].status },
+      status: (map({ (.implementation): .cases[$i].status }) | add),
       rendered: .[0].cases[$i].rendered,
-      sameRendering: (.[0].cases[$i].rendered == .[1].cases[$i].rendered)
-    }] }' "$out/ts__$n.json" "$out/rs__$n.json" > "$out/$n.json"
+      sameRendering: (map(.cases[$i].rendered) | unique | length == 1)
+    }] }' "${results[@]}" > "$out/$n.json"
   done
   total=$(jq -s '[.[] | .[] | length] | add' "$out"/calldata-*.json "$out"/eip712-*.json)
-  same=$(jq -s '[.[] | .[] | .[] | select(.sameRendering)] | length' "$out"/calldata-*.json "$out"/eip712-*.json)
-  echo "$total cases, $same rendered identically by both"
-  [ "$total" = "$same" ] || exit 1
-  [ -z "${RENDERED:-}" ] || jq -s --indent 1 'add' "$out"/calldata-*.json "$out"/eip712-*.json > "$RENDERED"
+  if [ ${#runners[@]} = 2 ]; then
+    same=$(jq -s '[.[] | .[] | .[] | select(.sameRendering)] | length' "$out"/calldata-*.json "$out"/eip712-*.json)
+    echo "$total cases, $same rendered identically by both"
+    [ "$total" = "$same" ] || exit 1
+    [ -z "${RENDERED:-}" ] || jq -s --indent 1 'add' "$out"/calldata-*.json "$out"/eip712-*.json > "$RENDERED"
+  else
+    echo "$total cases"
+  fi
   rm -rf "$out"
 fi

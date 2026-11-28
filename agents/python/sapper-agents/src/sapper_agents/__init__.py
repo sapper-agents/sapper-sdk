@@ -4,10 +4,12 @@ from .client import (
     DEFAULT_API_URL,
     DEFAULT_MAX_PRICE,
     DISCLOSURE_MESSAGE,
+    PAY_MODES,
     AccountSigner,
     ContractStatus,
     DisclosureKey,
     PaymentLane,
+    PayMode,
     SapperClient,
     SapperError,
     ScanOrder,
@@ -19,8 +21,9 @@ from .client import (
     open_sealed,
     signer_from_account,
     signer_from_env,
+    signer_from_key,
 )
-from .pay import LANE_KINDS
+from .pay import LANE_KINDS, LaneKind
 from .rules import Rule
 
 __version__ = "0.1.0"
@@ -30,9 +33,12 @@ __all__ = [
     "DEFAULT_MAX_PRICE",
     "DISCLOSURE_MESSAGE",
     "LANE_KINDS",
+    "PAY_MODES",
     "AccountSigner",
     "ContractStatus",
     "DisclosureKey",
+    "LaneKind",
+    "PayMode",
     "PaymentLane",
     "Rule",
     "SapperClient",
@@ -46,4 +52,5 @@ __all__ = [
     "open_sealed",
     "signer_from_account",
     "signer_from_env",
+    "signer_from_key",
 ]
