@@ -440,7 +440,7 @@ class SapperClient:
         headers = self._pay(signer, picked, offer.get("resource"))
         approved = refreshed = False
         while True:
-            code, res, res_headers = self._request("POST", "/scan", json=body, headers=headers)
+            code, res, res_headers = self._send_payment(body, headers, signer, picked)
             if code == 412 and (res or {}).get("approve"):
                 tx = self._approval(picked, res["approve"])
                 send = getattr(signer, "send_transaction", None)
@@ -463,6 +463,15 @@ class SapperClient:
                 continue
             return self._started(code, res, target, home["chain_id"], picked.label)
 
+    def _send_payment(self, body: dict[str, Any], headers: dict[str, str], signer: Signer, lane: PaymentLane) -> tuple[int, Any, httpx.Headers]:
+        try:
+            return self._request("POST", "/scan", json=body, headers=headers)
+        except SapperError as err:
+            # Once the request is out, Sapper may have settled the payment before the answer was lost.
+            if isinstance(err.__cause__, (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol)):
+                raise
+            raise SapperError(err.code, f"{err} The payment of {lane.label} may have settled. Before you pay again, look for it in the transfers of {signer.address}; if it is there, write to hello@sapperagents.com.", err.status) from err
+
     def _approval(self, picked: PaymentLane, asked: Any) -> dict[str, Any]:
         """The approval Sapper asks for, once it is exactly the Permit2 allowance this payment needs and nothing else."""
         tx = approval(picked.lane)
@@ -480,8 +489,12 @@ class SapperClient:
 
     def _started(self, code: int, res: Any, target: str, chain_id: int, paid: str) -> ScanOrder:
         if code == 202:
-            result = self.scan_result(res["order"])
-            return ScanOrder(order=res["order"], status=res["status"], target=target, chain_id=chain_id, paid=paid, payment_tx=result.payment_tx, fork_block=res.get("forkBlock"))
+            # The scan has started and is paid for, so a failed lookup of its payment transaction only leaves it out.
+            try:
+                payment_tx = self.scan_result(res["order"]).payment_tx
+            except SapperError:
+                payment_tx = None
+            return ScanOrder(order=res["order"], status=res["status"], target=target, chain_id=chain_id, paid=paid, payment_tx=payment_tx, fork_block=res.get("forkBlock"))
         reason = (res or {}).get("error", f"HTTP {code}")
         if code == 403 or (code == 400 and "control" in reason.lower()):
             raise SapperError("not_controller", f"{reason} Only the contract's owner, admin or default admin can buy a scan of it. Nothing was charged.", code)

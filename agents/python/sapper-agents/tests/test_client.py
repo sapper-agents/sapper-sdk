@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -266,6 +267,35 @@ def test_a_sapr_payment_whose_quote_expired_is_signed_again_once(owner):
     assert client.scan(VAULT, owner).paid == "5,000,000 $SAPR on Elysium (20 USDC of value)"
     first, second = (decode(p["headers"]["payment-signature"]) for p in posts(api))
     assert first["accepted"]["extra"]["quote"]["id"] == "q-1" and second["accepted"]["extra"]["quote"]["id"] != "q-1"
+
+
+def test_a_started_scan_is_returned_when_the_lookup_of_its_payment_fails(owner):
+    class LookupFails(FakeApi):
+        def handle(self, request):
+            if request.method == "GET" and re.fullmatch(r"/scan/[0-9a-f-]{36}", request.url.path):
+                return httpx.Response(503, json={"error": "Upstream timeout."})
+            return super().handle(request)
+
+    api = LookupFails(controllers={VAULT: owner.address})
+    order = SapperClient(api_url="https://api.test", http=api.client()).scan(VAULT, owner)
+    assert list(api.orders) == [order.order] and order.payment_tx is None and order.paid == "25 USDG on Robinhood Chain"
+
+
+@pytest.mark.parametrize("error, settled", [(httpx.ReadTimeout("timed out"), True), (httpx.RemoteProtocolError("closed"), True), (httpx.ConnectError("refused"), False)])
+def test_a_lost_answer_to_a_payment_says_whether_it_may_have_settled(owner, error, settled):
+    class Lost(FakeApi):
+        def handle(self, request):
+            res = super().handle(request)
+            if request.method == "POST":
+                raise error
+            return res
+
+    api = Lost(controllers={VAULT: owner.address})
+    with pytest.raises(SapperError) as e:
+        SapperClient(api_url="https://api.test", http=api.client()).scan(VAULT, owner)
+    assert e.value.code == "unavailable"
+    said = "The payment of 25 USDG on Robinhood Chain may have settled. Before you pay again, look for it in the transfers of"
+    assert (said in str(e.value)) is settled and ("hello@sapperagents.com" in str(e.value)) is settled
 
 
 def test_scan_time_pays_with_no_transfer_and_a_wallet_without_enough_is_told(owner):
