@@ -4,11 +4,19 @@ Sapper actions for [Coinbase AgentKit](https://github.com/coinbase/agentkit). Yo
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today, and an action that needs a route not open yet answers that it opens with the Elysium release.
+## Install
 
-## Install from a clone
+In a project with `@coinbase/agentkit` 0.10 or later, on Node 20 or later:
 
-The package and the client it builds on are not on npm yet. Pack both from this repository with Node 20 or later:
+```sh
+npm install @sapper-agents/agentkit
+```
+
+The client the actions are built on, `@sapper-agents/client`, comes with it.
+
+### From a clone
+
+To build the package yourself, pack it and the client from this repository:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -16,7 +24,7 @@ cd sapper-sdk/agents/typescript && npm ci
 (cd client && npm pack) && (cd agentkit && npm pack)
 ```
 
-Then install the two tarballs together in your project, which has `@coinbase/agentkit` 0.10 or later:
+Then install the two tarballs together in your project:
 
 ```sh
 npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz /path/to/sapper-sdk/agents/typescript/agentkit/sapper-agents-agentkit-0.1.0.tgz
