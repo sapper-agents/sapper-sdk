@@ -4,11 +4,17 @@ Check a smart contract with Sapper before your agent touches it, and buy a one-o
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts, and bounties settle from the owner's pot on chain. This package is the TypeScript client, with ready-made tools for the OpenAI Agents SDK. Framework packages build on it: [`@sapper-agents/agentkit`](https://www.npmjs.com/package/@sapper-agents/agentkit) for Coinbase AgentKit and [`@sapper-agents/plugin-sapper`](https://www.npmjs.com/package/@sapper-agents/plugin-sapper) for ElizaOS.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today: `quote()` works now, and a route that is not open yet fails with `SapperError("unavailable")` saying it opens with the Elysium release.
+## Install
 
-## Install from a clone
+```sh
+npm install @sapper-agents/client
+```
 
-The package is not on npm yet. Pack it from this repository with Node 20 or later:
+Needs Node 20 or later.
+
+### From a clone
+
+To build the package yourself, pack it from this repository:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -93,7 +99,7 @@ Needs `@openai/agents` and `zod` 4. Without a signer the agent gets the free too
 | Option | Default | |
 | --- | --- | --- |
 | `apiUrl` | `https://api.sapperagents.com` | An http or https URL |
-| `chainId` | the chain Sapper settles on, read from the API | Chain `status` checks when none is given. Until the API lists its chains, the offer's own lane pays only on this chain, which on Sapper's API defaults to Robinhood Chain (4663) |
+| `chainId` | the chain Sapper settles on, read from the API | Chain `status` checks when none is given |
 | `maxPrice` | `25_000_000n` | Highest price paid for one scan, whatever the lane, as a bigint in millionths of a dollar: `25_000_000n` is $25. At least `10_000n`, one cent |
 | `lane` | the first lane the wallet can sign, other than `sapr` | `base`, `elysium`, `sapr` or `home` |
 | `fetch` | `globalThis.fetch` | |
