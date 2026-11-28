@@ -150,7 +150,7 @@ The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, 
 
 ## Example
 
-`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`), which opens with the Elysium release, and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. It signs with anvil's development keys 8 and 9, which a default anvil funds. Until the API opens, `bun test` (below) runs the same flow in-process against Sapper's contracts on a local chain.
+`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`), which opens with the Elysium release, and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. On a chain the kit has no record of, set `SAPPER_GATE` to Sapper's settlement gate there. It signs with anvil's development keys 8 and 9, which a default anvil funds. Until the API opens, `bun test` (below) runs the same flow in-process against Sapper's contracts on a local chain.
 
 ## Tests
 

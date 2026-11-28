@@ -13,6 +13,8 @@ const BREAKER_KEY = "0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620
 const CHECKER_KEY = "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6";
 const rpc = process.env.RPC_URL ?? "http://127.0.0.1:8545";
 const api = sapperApi(process.env.SAPPER_API ?? "http://127.0.0.1:8787");
+// Sapper's settlement gate, on a chain this kit has no record of.
+const gate = process.env.SAPPER_GATE as Address | undefined;
 const target = (process.argv[2] ?? "").toLowerCase() as Address;
 if (!/^0x[0-9a-f]{40}$/.test(target)) throw new Error("usage: bun example/local-demo.ts <watched contract>");
 
@@ -22,11 +24,11 @@ if (!listed) throw new Error(`${target} is not open to the operator network`);
 console.log(`${target} is open to the operator network with ${listed.rules.length} declared rule${listed.rules.length === 1 ? "" : "s"}`);
 
 // A demo run keeps its salts apart from any real Checker's sapper-checker.json.
-const runner = await checker({ rpc, key: CHECKER_KEY, api, statePath: join(tmpdir(), `sapper-demo-checker-${process.pid}.json`), log: (line) => console.log(`[checker] ${line}`) });
+const runner = await checker({ rpc, key: CHECKER_KEY, api, gate, statePath: join(tmpdir(), `sapper-demo-checker-${process.pid}.json`), log: (line) => console.log(`[checker] ${line}`) });
 const stop = new AbortController();
 void runner.run(stop.signal);
 
-const op = await breaker({ rpc, key: BREAKER_KEY, api, log: (line) => console.log(`[breaker] ${line}`) });
+const op = await breaker({ rpc, key: BREAKER_KEY, api, gate, log: (line) => console.log(`[breaker] ${line}`) });
 const attacker = privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
 const forkBlock = Number(await createPublicClient({ transport: http(rpc) }).getBlockNumber());
 const withdraw = encodeFunctionData({ abi: parseAbi(["function withdraw(address to, uint256 amount)"]), args: [attacker, parseEther("12")] });
