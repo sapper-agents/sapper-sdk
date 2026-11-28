@@ -14,7 +14,7 @@ import { ago, count, day, money } from './format';
 import type { Insight, Pot, Upgrade } from './insight';
 
 const RECENT = 7 * 86_400;
-const SITE = 'https://sapperagents.com/snap';
+const SITE = 'https://sapperagents.com/docs';
 const CONTRACTS = 'https://github.com/sapper-agents/sapper-contracts';
 const NETWORK = HOME.network;
 const ASSET = HOME.asset.symbol;

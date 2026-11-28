@@ -65,13 +65,14 @@ describe('transaction insight', () => {
   });
 
   it('says a contract nobody opted in is not watched, with its upgrade history', async () => {
-    const { text } = await insight(stack.unwatched);
+    const { text, links: hrefs } = await insight(stack.unwatched);
     expect(text).toEqual([
       'Not watched by Sapper',
       "Its owner has not opted it in, so Sapper's agents don't test it and no bounty pot backs it.",
       expect.stringMatching(/^Implementation: Last changed \d{1,2} [A-Z][a-z]{2} \d{4}$/u),
       'Sapper only watches contracts whose owners opt in. How Sapper works',
     ]);
+    expect(hrefs).toContain('https://sapperagents.com/docs');
   });
 
   it('says when an owner opted a contract out', async () => {
