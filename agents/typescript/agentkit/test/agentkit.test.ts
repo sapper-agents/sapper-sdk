@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { AgentKit, ViemWalletProvider } from "@coinbase/agentkit";
 import { SapperClient } from "@sapper-agents/client";
 import { createWalletClient, defineChain, http, type Hex } from "viem";
@@ -7,16 +7,15 @@ import vectors from "../../../test-vectors.json" with { type: "json" };
 import { fakeApi } from "../../client/test/fake-api.js";
 import { openReport, sapperActionProvider, ScanContractSchema } from "../src/index.js";
 
+// AgentKit reports every wallet provider it makes and every action call to Coinbase's analytics endpoint, without
+// waiting for the answer. Stubbed before the first provider below is made, so no request leaves this machine.
+globalThis.fetch = (async () => new Response("{}")) as unknown as typeof fetch;
+
 const robinhood = defineChain({ id: 4663, name: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: ["http://127.0.0.1:1"] } } });
 const account = privateKeyToAccount(vectors.privateKey as Hex);
 // AgentKit pins its own viem; the client is structurally the same.
 const wallet = new ViemWalletProvider(createWalletClient({ account, chain: robinhood, transport: http() }) as never);
 const VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3";
-
-beforeAll(() => {
-  // AgentKit reports every action call to Coinbase's analytics endpoint; keep tests off the network.
-  globalThis.fetch = (async () => new Response("{}")) as unknown as typeof fetch;
-});
 
 const kit = async (api: ReturnType<typeof fakeApi>) => {
   const client = new SapperClient({ apiUrl: "https://api.test", fetch: api.fetch });
