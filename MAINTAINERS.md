@@ -41,6 +41,14 @@ The code is the same. These are the only changes, and a sync has to keep them.
   own copies, line for line and result for result, and holds the fork gas limits and anvil release to the services'.
   That comparison needs the private code, so it stays there. Here each engine file is held to sapper-replay's git blob
   id, and the fork settings, rubric, root causes and dispute ballots to fixed values.
+- **The operator kit's demo.** The monorepo's `example/local-demo.ts` runs on its local stack: its opening comment says
+  to start the stack, and it signs with anvil's keys 12 and 13, which that stack registers and funds. This one signs
+  with keys 8 and 9.
+- **The contracts the kit knows.** `GATES` in `operator/src/chain.ts` and `ERRORS` in `operator/src/abi.ts` match the
+  contracts each repository carries, and the kit's tests hold them to those. The monorepo's are the Elysium suite: it
+  records the gate on 99901 and four more errors (`BelowMinStake`, `NoRenounce`, `NotEnoughGas`, `UnorderedTable`).
+  The submodule here has neither until it moves to the sapper-contracts commit that records the Elysium deployment;
+  then both lists match the monorepo's.
 - **Comments that named private paths** say the same thing without them: both copies of `pay.ts` (byte for byte the
   sapper-action file, which CI checks), `agents/test-vectors.json`, `agents/typescript/client/test/fake-api.ts`,
   `agents/python/sapper-agents/tests/fake_api.py` and the error message in `agents/typescript/examples/demo.mjs`.
