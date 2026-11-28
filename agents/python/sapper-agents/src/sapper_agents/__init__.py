@@ -20,7 +20,7 @@ from .client import (
     signer_from_account,
     signer_from_env,
 )
-from .pay import LANE_KINDS
+from .pay import LANE_KINDS, LaneKind
 from .rules import Rule
 
 __version__ = "0.1.0"
@@ -33,6 +33,7 @@ __all__ = [
     "AccountSigner",
     "ContractStatus",
     "DisclosureKey",
+    "LaneKind",
     "PaymentLane",
     "Rule",
     "SapperClient",

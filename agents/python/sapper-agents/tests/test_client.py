@@ -222,6 +222,13 @@ def test_the_first_lane_is_the_default_and_another_is_chosen_by_name(owner):
     with pytest.raises(SapperError) as e:
         client.scan(VAULT, owner, lane="home")
     assert e.value.code == "no_lane"
+    calls = len(api.calls)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner, lane="bsae")
+    assert e.value.code == "no_lane" and str(e.value).startswith("Unknown lane 'bsae'. Use one of base, elysium, sapr, home") and len(api.calls) == calls
+    with pytest.raises(SapperError) as e:
+        SapperClient(lane="Base")
+    assert e.value.code == "no_lane" and "Unknown lane 'Base'" in str(e.value)
 
 
 class SaprFirst(FakeApi):

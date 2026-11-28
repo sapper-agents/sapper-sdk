@@ -7,7 +7,7 @@ import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterator, Literal, Protocol, Union
+from typing import Any, Callable, Iterator, Literal, Protocol, Union, cast
 
 import httpx
 from eth_account import Account
@@ -17,7 +17,7 @@ from eth_utils import ValidationError, keccak, to_checksum_address
 from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, SealedBox
 
-from .pay import LANE_CHAINS, LANE_KINDS, approval, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
+from .pay import LANE_CHAINS, LANE_KINDS, LaneKind, approval, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
 
 DEFAULT_API_URL = "https://api.sapperagents.com"
 #: $25 in micro-dollars, the one-off scan price. A lane that costs more is refused before anything is signed.
@@ -227,6 +227,12 @@ def dollars(micro: int) -> str:
     return f"${whole:,}{f'.{frac}' if frac else ''}"
 
 
+def _lane(value: str | None) -> LaneKind | None:
+    if value is not None and value not in LANE_KINDS:
+        raise SapperError("no_lane", f"Unknown lane {value!r}. Use one of {', '.join(LANE_KINDS)}, or leave it out for the first lane Sapper offers. Nothing was signed.")
+    return cast("LaneKind | None", value)
+
+
 def _address(value: str) -> str:
     if not isinstance(value, str) or not _ADDRESS.fullmatch(value):
         raise SapperError("invalid_address", f'"{value}" is not a contract address.')
@@ -309,19 +315,17 @@ class SapperClient:
         api_url: str = DEFAULT_API_URL,
         chain_id: int | None = None,
         max_price: int = DEFAULT_MAX_PRICE,
-        lane: str | None = None,
+        lane: LaneKind | None = None,
         http: httpx.Client | None = None,
         timeout: float = 30.0,
     ):
         """`chain_id` is the chain `status` checks by default (the chain Sapper settles on, read from the API, when
         unset). `max_price` caps one scan in micro-dollars whatever the lane. `lane` is base, elysium, sapr or home;
         unset, the first lane in Sapper's offer the wallet can sign."""
-        if lane and lane not in LANE_KINDS:
-            raise SapperError("no_lane", f"lane must be one of {', '.join(LANE_KINDS)}, got {lane}.")
+        self.lane = _lane(lane)
         self.api_url = api_url.rstrip("/")
         self.chain_id = chain_id
         self.max_price = max_price
-        self.lane = lane
         self._owns_http = http is None
         self._http = http or httpx.Client(timeout=timeout)
         self._keys: dict[str, DisclosureKey] = {}
@@ -450,7 +454,7 @@ class SapperClient:
         rules: list[dict[str, Any]] | None = None,
         watch_tokens: list[str] | None = None,
         disclosure_key: str | None = None,
-        lane: str | None = None,
+        lane: LaneKind | None = None,
         pay: Literal["x402", "scan-time"] = "x402",
         approve: bool = False,
     ) -> ScanOrder:
@@ -462,6 +466,7 @@ class SapperClient:
         than `max_price`.
         """
         target = _address(contract)
+        lane = _lane(lane)
         home = self.home()
         quote = None if pay == "scan-time" else self.quote()
         picked = self._pick(quote, lane or self.lane) if quote else None
