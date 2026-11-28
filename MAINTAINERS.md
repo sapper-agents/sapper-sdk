@@ -51,7 +51,8 @@ The code is the same. These are the only changes, and a sync has to keep them.
 - **Snap screenshot tooling** writes to `metamask-snap/screenshots/` (ignored) instead of the monorepo's docs folder.
 - **Metadata.** `repository`, `homepage` and `bugs` in each `package.json`; `[project.urls]` in each `pyproject.toml`;
   `snap.manifest.json` carries the repository and the shasum `mm-snap build` writes for it.
-- **READMEs.** Each package's README has an Availability note. `agents/README.md` describes the examples and tests
+- **READMEs.** Each npm package's README also shows how to build it from a clone, and the Python READMEs say the
+  packages are not on PyPI yet and install them from a clone. `agents/README.md` describes the examples and tests
   without the monorepo's local stack, `operator/README.md` has its own Example and Tests sections, and the Snap's
   `scripts/readme.template.md` (from which `npm run build` writes its README) has its own install and Tests sections.
 
