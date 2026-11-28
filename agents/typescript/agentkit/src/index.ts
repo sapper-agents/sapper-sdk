@@ -3,8 +3,10 @@ import {
   argDescriptions,
   cleanRules,
   descriptions,
+  dollarUnits,
   errorText,
   orderOutput,
+  quiet,
   resultOutput,
   RULE_LIMITS as L,
   SapperClient,
@@ -46,12 +48,26 @@ export function signerFromWalletProvider(wallet: EvmWalletProvider): SapperSigne
     async sendTransaction(tx) {
       const on = Number(wallet.getNetwork().chainId);
       if (on !== tx.chainId) throw new SapperError("approval_needed", `The Permit2 approval goes on chain ${tx.chainId} and this wallet is on chain ${on}. Send it from a wallet on that chain: to ${tx.to}, data ${tx.data}. Nothing was charged.`, 412, tx);
-      const hash = await wallet.sendTransaction({ to: tx.to, data: tx.data });
-      const receipt = await wallet.waitForTransactionReceipt(hash);
+      // The wallet's RPC URL often carries a provider key, and its errors quote it, so only their first line is kept.
+      const hash = await wallet.sendTransaction({ to: tx.to, data: tx.data }).catch((err: unknown) => Promise.reject(new SapperError("request_failed", `The Permit2 approval was not sent on chain ${on}: ${quiet(err).replace(/\.$/, "")}. Nothing was charged.`)));
+      const receipt = await wallet.waitForTransactionReceipt(hash).catch((err: unknown) => Promise.reject(new SapperError("request_failed", `The Permit2 approval ${hash} was sent on chain ${on}, and its receipt could not be read: ${quiet(err).replace(/\.$/, "")}. Nothing was charged. Scan again once it confirms.`)));
       if (receipt?.status !== "success") throw new SapperError("payment_refused", `The Permit2 approval ${hash} did not succeed. Nothing was charged.`);
       return hash;
     },
   };
+}
+
+/** Client options, with `maxPrice` in US dollars, from 0.01 to 1,000: the most one scan may cost, whatever the lane. Default 25. */
+export type SapperProviderOptions = Omit<SapperClientOptions, "maxPrice"> & { maxPrice?: number; client?: SapperClient };
+
+function clientFor(options: SapperProviderOptions) {
+  if (options.client) return options.client;
+  const { maxPrice, client: _client, ...rest } = options;
+  if (maxPrice === undefined) return new SapperClient(rest);
+  if (typeof maxPrice !== "number" || !(maxPrice >= 0.01 && maxPrice <= 1_000)) {
+    throw new SapperError("invalid_max_price", `maxPrice is a number of US dollars from 0.01 to 1,000, such as 25 for $25, not ${typeof maxPrice === "bigint" ? `${maxPrice}n` : JSON.stringify(maxPrice)}.`);
+  }
+  return new SapperClient({ ...rest, maxPrice: dollarUnits(maxPrice.toFixed(6)) });
 }
 
 const run = async <T>(fn: () => Promise<T>) => {
@@ -70,11 +86,15 @@ export class SapperActionProvider extends ActionProvider<EvmWalletProvider> {
   readonly client: SapperClient;
   readonly approve: boolean;
 
-  /** `approve` lets scans send the one Permit2 approval a lane may need, for the exact amount. Default off. */
-  constructor(options: SapperClientOptions & { client?: SapperClient; approve?: boolean } = {}) {
+  /**
+   * `maxPrice` is in US dollars. `approve` lets scans send the one Permit2 approval a lane may need, for the exact
+   * amount. Default off. Throws SapperError for an option it does not take.
+   */
+  constructor(options: SapperProviderOptions & { approve?: boolean } = {}) {
     super("sapper", []);
-    this.client = options.client ?? new SapperClient(options);
-    this.approve = options.approve ?? false;
+    const { approve, ...client } = options;
+    this.client = clientFor(client);
+    this.approve = approve ?? false;
   }
 
   @CreateAction({ name: "check_contract_status", description: descriptions.checkContractStatus, schema: CheckContractStatusSchema })
@@ -95,9 +115,9 @@ export class SapperActionProvider extends ActionProvider<EvmWalletProvider> {
   supportsNetwork = (network: Network) => network.protocolFamily === "evm";
 }
 
-export const sapperActionProvider = (options?: SapperClientOptions & { client?: SapperClient; approve?: boolean }) => new SapperActionProvider(options);
+export const sapperActionProvider = (options?: SapperProviderOptions & { approve?: boolean }) => new SapperActionProvider(options);
 
 /** Opens a scan report with the AgentKit wallet that bought it. Call it from your code; the report never goes to the model. */
-export function openReport(walletProvider: EvmWalletProvider, order: string, options: SapperClientOptions & { client?: SapperClient } = {}): Promise<ScanReport> {
-  return (options.client ?? new SapperClient(options)).openReport(order, signerFromWalletProvider(walletProvider));
+export async function openReport(walletProvider: EvmWalletProvider, order: string, options: SapperProviderOptions = {}): Promise<ScanReport> {
+  return clientFor(options).openReport(order, signerFromWalletProvider(walletProvider));
 }

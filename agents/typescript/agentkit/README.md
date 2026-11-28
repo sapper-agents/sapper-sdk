@@ -4,11 +4,25 @@ Sapper actions for [Coinbase AgentKit](https://github.com/coinbase/agentkit). Yo
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. The package is not on npm yet.
+**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today, and an action that needs a route not open yet answers that it opens with the Elysium release.
+
+## Install from a clone
+
+The package and the client it builds on are not on npm yet. Pack both from this repository with Node 20 or later:
 
 ```sh
-npm install @sapper-agents/agentkit
+git clone https://github.com/sapper-agents/sapper-sdk.git
+cd sapper-sdk/agents/typescript && npm ci
+(cd client && npm pack) && (cd agentkit && npm pack)
 ```
+
+Then install the two tarballs together in your project, which has `@coinbase/agentkit` 0.10 or later:
+
+```sh
+npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz /path/to/sapper-sdk/agents/typescript/agentkit/sapper-agents-agentkit-0.1.0.tgz
+```
+
+## Use it
 
 ```ts
 import { AgentKit } from "@coinbase/agentkit";
@@ -38,7 +52,9 @@ A Permit2 lane needs one approval of the token the first time. By default the ac
 
 Wallet providers that sign with a key-held account can pay; this package is tested with `ViemWalletProvider`. Smart-account providers can check contracts but cannot pay, and the action says so before anything is sent.
 
-The action's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, it refuses a contract Sapper already watches and any lane that costs more than $25; pass `maxPrice` (micro-dollars) to `sapperActionProvider` to change the limit.
+The action's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, it refuses a contract Sapper already watches and any lane that costs more than $25. To change the limit, pass `maxPrice` in US dollars, a number from 0.01 to 1,000: `sapperActionProvider({ maxPrice: 30 })`.
+
+`sapperActionProvider` also takes the client's `apiUrl`, `chainId` and `lane`, or a ready `client`. It throws `SapperError` for an option it does not take, so a mistake stops your agent when it starts.
 
 ## Reports
 

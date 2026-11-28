@@ -97,3 +97,38 @@ test("the scan schema caps the rules a model passes", () => {
   expect(ScanContractSchema.safeParse({ contract: VAULT, rules: [{ ...rule, description: "x".repeat(241) }] }).success).toBe(false);
   expect(ScanContractSchema.safeParse({ contract: VAULT, rules: [{ ...rule, id: "Assets Floor" }] }).success).toBe(false);
 });
+
+test("the provider refuses an option it does not take when it is made, and maxPrice is in US dollars", async () => {
+  for (const [options, code, said] of [
+    [{ lane: "bogus" }, "no_lane", 'Unknown lane "bogus"'],
+    [{ chainId: -1 }, "invalid_option", "chainId is a whole number above 0"],
+    [{ chainId: "abc" }, "invalid_option", 'not "abc"'],
+    [{ apiUrl: "nope" }, "invalid_option", "apiUrl is an http or https URL"],
+    [{ maxPrice: 25_000_000n }, "invalid_max_price", "maxPrice is a number of US dollars from 0.01 to 1,000, such as 25 for $25, not 25000000n."],
+    [{ maxPrice: "25" }, "invalid_max_price", 'not "25"'],
+    [{ maxPrice: -1 }, "invalid_max_price", "not -1"],
+    [{ maxPrice: 25_000_000 }, "invalid_max_price", "not 25000000"],
+    [{ maxPrice: 0.001 }, "invalid_max_price", "not 0.001"],
+  ] as const) {
+    expect(() => sapperActionProvider(options as never)).toThrow(expect.objectContaining({ code, message: expect.stringContaining(said) }));
+  }
+  expect(sapperActionProvider({ maxPrice: 24.99 }).client.maxPrice).toBe(24_990_000n);
+  expect(sapperActionProvider().client.maxPrice).toBe(25_000_000n);
+
+  const api = fakeApi({ controllers: { [VAULT]: account.address } });
+  const agentkit = await AgentKit.from({ walletProvider: wallet, actionProviders: [sapperActionProvider({ apiUrl: "https://api.test", fetch: api.fetch, maxPrice: 24.99 })] });
+  const out = await agentkit.getActions().find((a) => a.name.endsWith("scan_contract"))!.invoke({ contract: VAULT });
+  expect(out).toBe("Sapper: A scan costs $25 (25 USDG on Robinhood Chain), above this client's limit of $24.99. Nothing was signed.");
+});
+
+test("an approval through a wallet whose RPC fails comes back as words that never quote the RPC URL", async () => {
+  const SECRET = "SECRETRPCKEY444";
+  const api = fakeApi({ chainId: 99901, controllers: { [VAULT]: account.address } });
+  const elysium = new ViemWalletProvider(createWalletClient({ account, chain: { ...robinhood, id: 99901, name: "Elysium", rpcUrls: { default: { http: [`http://127.0.0.1:1/v2/${SECRET}`] } } }, transport: http() }) as never);
+  const kit = await AgentKit.from({ walletProvider: elysium, actionProviders: [sapperActionProvider({ apiUrl: "https://api.test", fetch: api.fetch, lane: "elysium", approve: true })] });
+  const out = await kit.getActions().find((a) => a.name.endsWith("scan_contract"))!.invoke({ contract: VAULT });
+  expect(out).toStartWith("Sapper: The Permit2 approval was not sent on chain 99901: ");
+  expect(out).toEndWith("Nothing was charged.");
+  expect(out).not.toContain(SECRET);
+  expect(api.orders.size).toBe(0);
+});
