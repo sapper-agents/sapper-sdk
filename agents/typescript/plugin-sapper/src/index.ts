@@ -5,9 +5,11 @@ import {
   DEFAULT_API_URL,
   descriptions,
   dollarUnits,
+  errorText,
   LANE_KINDS,
   orderOutput,
   orderText,
+  privateKey,
   resultOutput,
   resultText,
   SapperClient,
@@ -36,28 +38,43 @@ const chainIdSetting = (runtime: IAgentRuntime, key: string) => {
   return id;
 };
 
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
+
+// URLs are never repeated in these messages: an RPC URL often carries a provider key.
+function urlSetting(runtime: IAgentRuntime, key: string, allowed: (url: URL) => boolean, rule: string) {
+  const raw = setting(runtime, key);
+  if (raw === undefined) return undefined;
+  if (!URL.canParse(raw) || !allowed(new URL(raw))) throw new Error(`${key} must be ${rule}.`);
+  return raw;
+}
+
 // Every setting the plugin reads. `init` checks them, so a bad one stops the agent at startup with the setting's name.
 function settings(runtime: IAgentRuntime) {
+  const apiUrl = urlSetting(runtime, "SAPPER_API_URL", (u) => u.protocol === "https:" || (u.protocol === "http:" && LOCAL.includes(u.hostname)), "an https URL such as https://api.sapperagents.com; plain http works only on localhost or 127.0.0.1") ?? DEFAULT_API_URL;
+  const rpcUrl = urlSetting(runtime, "SAPPER_RPC_URL", (u) => u.protocol === "https:" || u.protocol === "http:", "an http or https URL");
   const lane = setting(runtime, "SAPPER_LANE");
   if (lane && !LANE_KINDS.includes(lane as LaneKind)) throw new Error(`SAPPER_LANE must be one of ${LANE_KINDS.join(", ")}, got "${lane}".`);
+  const approve = setting(runtime, "SAPPER_APPROVE_PERMIT2")?.trim().toLowerCase();
+  if (approve !== undefined && approve !== "true" && approve !== "false") throw new Error(`SAPPER_APPROVE_PERMIT2 must be true or false, got "${setting(runtime, "SAPPER_APPROVE_PERMIT2")}".`);
   const maxPrice = setting(runtime, "SAPPER_MAX_PRICE");
   let cap: bigint | undefined;
   try {
     cap = maxPrice ? dollarUnits(maxPrice) : undefined;
   } catch {
-    throw new Error(`SAPPER_MAX_PRICE must be an amount in US dollars such as 25, got "${maxPrice}".`);
+    throw new Error(`SAPPER_MAX_PRICE must be an amount in US dollars from 0.01 to 1,000, such as 25, got "${maxPrice}".`);
   }
-  const key = setting(runtime, "SAPPER_PRIVATE_KEY");
-  if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error("SAPPER_PRIVATE_KEY must be a 0x-prefixed 32-byte hex private key.");
-  return { lane: lane as LaneKind | undefined, maxPrice: cap, chainId: chainIdSetting(runtime, "SAPPER_CHAIN_ID"), rpcChainId: chainIdSetting(runtime, "SAPPER_RPC_CHAIN_ID") ?? 99901, key: key as `0x${string}` | undefined };
+  const raw = setting(runtime, "SAPPER_PRIVATE_KEY");
+  // Checked here, in range too, because viem's own error for a key off the curve repeats the key.
+  const key = raw === undefined ? undefined : privateKey(raw, "SAPPER_PRIVATE_KEY");
+  return { apiUrl, rpcUrl, lane: lane as LaneKind | undefined, approve: approve === "true", maxPrice: cap, chainId: chainIdSetting(runtime, "SAPPER_CHAIN_ID"), rpcChainId: chainIdSetting(runtime, "SAPPER_RPC_CHAIN_ID") ?? 99901, key };
 }
 
 const clients = new WeakMap<IAgentRuntime, SapperClient>();
 export function sapperClient(runtime: IAgentRuntime) {
   let client = clients.get(runtime);
   if (!client) {
-    const { chainId, maxPrice, lane } = settings(runtime);
-    client = new SapperClient({ apiUrl: setting(runtime, "SAPPER_API_URL") ?? DEFAULT_API_URL, chainId, maxPrice, lane, fetch: (runtime.fetch as typeof fetch | null | undefined) ?? undefined });
+    const { apiUrl, chainId, maxPrice, lane } = settings(runtime);
+    client = new SapperClient({ apiUrl, chainId, maxPrice, lane, fetch: (runtime.fetch as typeof fetch | null | undefined) ?? undefined });
     clients.set(runtime, client);
   }
   return client;
@@ -65,10 +82,9 @@ export function sapperClient(runtime: IAgentRuntime) {
 
 /** The wallet that pays for scans. Only SAPPER_PRIVATE_KEY is read: paying is something the agent's owner turns on. */
 export function sapperSigner(runtime: IAgentRuntime): SapperSigner | null {
-  const { key, rpcChainId } = settings(runtime);
+  const { key, rpcUrl, rpcChainId } = settings(runtime);
   if (!key) return null;
-  const rpc = setting(runtime, "SAPPER_RPC_URL");
-  return signerFromAccount(privateKeyToAccount(key), rpc ? { rpcUrls: { [rpcChainId]: rpc } } : {});
+  return signerFromAccount(privateKeyToAccount(key), rpcUrl ? { rpcUrls: { [rpcChainId]: rpcUrl } } : {});
 }
 
 const param = (options: unknown, name: string) => {
@@ -78,17 +94,19 @@ const param = (options: unknown, name: string) => {
 
 const addressIn = (options: unknown, message: Memory) => (param(options, "contract") as string | undefined) ?? message.content.text?.match(ADDRESS)?.[0];
 
+// Any failure comes back as "Sapper: ..." text, never as a throw. Only a SapperError, whose message quotes no URL, is
+// passed on as the error itself.
 async function reply(name: string, callback: HandlerCallback | undefined, work: () => Promise<{ text: string; data: object }>): Promise<ActionResult> {
+  let result: ActionResult;
   try {
     const { text, data } = await work();
-    await callback?.({ text, actions: [name] });
-    return { success: true, text, data: data as ProviderDataRecord };
+    result = { success: true, text, data: data as ProviderDataRecord };
   } catch (err) {
-    if (!(err instanceof SapperError)) throw err;
-    const text = `Sapper: ${err.message}`;
-    await callback?.({ text, actions: [name] });
-    return { success: false, text, error: err, data: { code: err.code } };
+    const text = errorText(err);
+    result = err instanceof SapperError ? { success: false, text, error: err, data: { code: err.code } } : { success: false, text, error: text };
   }
+  await callback?.({ text: result.text, actions: [name] });
+  return result;
 }
 
 const missing = async (name: string, callback: HandlerCallback | undefined, what: string): Promise<ActionResult> => {
@@ -140,7 +158,7 @@ export const scanContract: Action = {
       const signer = sapperSigner(runtime);
       if (!signer) throw new SapperError("unsupported_wallet", "No wallet is set for paid scans. Set SAPPER_PRIVATE_KEY to the key that controls your contract.");
       const scanTime = param(options, "scanTime");
-      const order = await sapperClient(runtime).scan({ contract, signer, rules: cleanRules(param(options, "rules") as never), pay: scanTime === true || scanTime === "true" ? "scan-time" : "x402", approve: setting(runtime, "SAPPER_APPROVE_PERMIT2") === "true" });
+      const order = await sapperClient(runtime).scan({ contract, signer, rules: cleanRules(param(options, "rules")), pay: scanTime === true || scanTime === "true" ? "scan-time" : "x402", approve: settings(runtime).approve });
       return { text: orderText(order), data: orderOutput(order) };
     });
   },
