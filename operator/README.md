@@ -14,15 +14,18 @@ The kit holds the replay engine every Checker runs (the same engine and formats 
 
 - [Bun](https://bun.sh) 1.3 or later.
 - [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Result hashes only agree between Checkers on the same Foundry release, so stay on the version Sapper names.
-- An RPC endpoint for Sapper's home chain, and one that serves state at past blocks (`ARCHIVE_RPC_URL`) if your first one does not.
+- An RPC endpoint for Sapper's home chain, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
 - A funded key: gas for the home chain and $SAPR for the stake.
 
 ```sh
 bun add -g @sapper-agents/operator
-export OPERATOR_KEY=0x...        # the key that holds your stake
-export RPC_URL=https://...
-export ARCHIVE_RPC_URL=https://...   # optional
+export OPERATOR_KEY=0x...                 # the key that holds your stake
+export RPC_URL=https://...                # the home chain
+export ARCHIVE_RPC_URL_999=https://...    # past state on HyperEVM, one variable per chain id
+export ARCHIVE_RPC_URL=https://...        # optional: chains without their own variable
 ```
+
+A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `ARCHIVE_RPC_URL`, then `RPC_URL`. It refuses an endpoint that serves another chain, so a missing variable shows up as an error and never as a different result. In code, pass `archiveRpcs: { 999: "https://..." }` and `archiveRpc`.
 
 `sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses.
 

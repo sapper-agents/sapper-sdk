@@ -1,12 +1,13 @@
 import { keccak256, parseAbiItem, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, potAbi, SEVERITY_NAME } from "./abi";
 import { boxKeypair, packageMessage, type Api, type ReplayPackage } from "./api";
-import { connect } from "./chain";
+import { archiveFor, connect } from "./chain";
 import { ballot, bundle as bundleSchema, bundleHash, commitmentOf, fork, passes, rate, replay, resultHash, rootCause, RULING, SEVERITY, UNAVAILABLE, voteCommitmentOf, type Bundle, type Measurement } from "./replay";
 
 export type CheckerOptions = {
   rpc: string;
-  // Serves state at each bundle's pinned block. Defaults to `rpc`.
+  // Serve state at each bundle's pinned block: `archiveRpcs` by the bundle's chain id, then `archiveRpc`, then `rpc`.
+  archiveRpcs?: Record<number, string>;
   archiveRpc?: string;
   key: Hex;
   api: Api;
@@ -72,7 +73,7 @@ export async function checker(opts: CheckerOptions) {
   }
 
   async function measure(pkg: ReplayPackage): Promise<Measurement> {
-    const lab = await fork({ upstream: opts.archiveRpc ?? opts.rpc, block: pkg.bundle.forkBlock, chainId: pkg.bundle.chainId });
+    const lab = await fork({ upstream: archiveFor(opts, pkg.bundle.chainId), block: pkg.bundle.forkBlock, chainId: pkg.bundle.chainId });
     try {
       return await replay(lab, pkg.bundle, pkg.rules, pkg.watchTokens);
     } finally {

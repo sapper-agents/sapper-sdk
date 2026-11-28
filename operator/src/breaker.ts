@@ -1,10 +1,10 @@
 import { keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, identityAbi, operatorsAbi, potAbi, SEVERITY_NAME } from "./abi";
 import { claimMessage, seal, type Api } from "./api";
-import { connect } from "./chain";
+import { archiveFor, connect } from "./chain";
 import { bundle as bundleSchema, bundleHash, fork, rate, replay, SEVERITY, type Bundle, type Rule, type Severity } from "./replay";
 
-export type BreakerOptions = { rpc: string; archiveRpc?: string; key: Hex; api: Api; log?: (line: string) => void };
+export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; log?: (line: string) => void };
 
 // One operator key that claims findings itself: register behind an ERC-8004 agent, bond a claim,
 // file its bundle sealed to Sapper's vault key, claim on chain and follow the payout.
@@ -41,7 +41,7 @@ export async function breaker(opts: BreakerOptions) {
   // watch tokens are the ones `scopes` lists for the contract.
   async function preflight(raw: Bundle, rules: Rule[] = [], watchTokens: string[] = []) {
     const b = bundleSchema.parse(raw);
-    const lab = await fork({ upstream: opts.archiveRpc ?? opts.rpc, block: b.forkBlock, chainId: b.chainId });
+    const lab = await fork({ upstream: archiveFor(opts, b.chainId), block: b.forkBlock, chainId: b.chainId });
     try {
       const m = await replay(lab, b, rules, watchTokens);
       return { confirmed: m.confirmed, reason: m.reason, ...rate(b, m, rules, net.prices), measurement: m };

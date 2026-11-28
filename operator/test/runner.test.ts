@@ -5,7 +5,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { checker } from "../src/checker";
-import { ballot, bundleHash, fork, rate, replay, resultHash, rootCause, UNAVAILABLE, type Bundle, type Measurement } from "../src/replay";
+import { ballot, bundleHash, fork, mined, rate, replay, resultHash, rootCause, UNAVAILABLE, type Bundle, type Measurement } from "../src/replay";
 
 const CONTRACTS = new URL("../../contracts/out/", import.meta.url);
 const FIXTURES = new URL("../../fixtures/out/", import.meta.url);
@@ -31,6 +31,7 @@ let test_: ReturnType<typeof createTestClient>;
 let net: Network;
 let proxy: Address;
 let withdraw: (to: Address, amount: bigint) => Hex;
+let setupBlock: number;
 const packages = new Map<Hex, ReplayPackage | null>();
 
 const chainOf = (rpc: string) => ({ id: CHAIN_ID, name: "local", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }) as const;
@@ -82,16 +83,21 @@ async function claim(b: Bundle, claimedHash = bundleHash(b)) {
 
 const voteOf = (findingId: Hex, who = address(ME)) => pub.readContract({ address: net.contracts.checkerNet, abi: checkerNetAbi, functionName: "voteOf", args: [findingId, who] });
 
-beforeAll(async () => {
+async function startAnvil(args: string[]) {
   const port = 20000 + Math.floor(Math.random() * 20000);
-  url = `http://127.0.0.1:${port}`;
-  anvil = Bun.spawn(["anvil", "--port", String(port), "--chain-id", String(CHAIN_ID), "--silent", "--host", "127.0.0.1"], { stdout: "ignore", stderr: "ignore" });
+  const at = `http://127.0.0.1:${port}`;
+  const proc = Bun.spawn(["anvil", "--port", String(port), "--silent", "--host", "127.0.0.1", ...args], { stdout: "ignore", stderr: "ignore" });
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' })).ok) break;
+      if ((await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' })).ok) break;
     } catch {}
     await Bun.sleep(50);
   }
+  return { proc, url: at };
+}
+
+beforeAll(async () => {
+  ({ proc: anvil, url } = await startAnvil(["--chain-id", String(CHAIN_ID)]));
   pub = createPublicClient({ chain: chainOf(url), transport: http(url), pollingInterval: 50 }) as PublicClient;
   test_ = createTestClient({ chain: chainOf(url), mode: "anvil", transport: http(url) });
 
@@ -117,7 +123,7 @@ beforeAll(async () => {
   const p = await deploy(FIXTURES, "Bugs.sol", "Proxy", [v1.address], CLIENT);
   proxy = p.address;
   await send(CLIENT, proxy, v1.abi, "init", [address(CLIENT)]);
-  await wallet(CLIENT).sendTransaction({ to: proxy, value: parseEther("12") });
+  await pub.waitForTransactionReceipt({ hash: await wallet(CLIENT).sendTransaction({ to: proxy, value: parseEther("12") }) });
   const v2 = await deploy(FIXTURES, "Bugs.sol", "VaultV2", [], CLIENT);
   await send(CLIENT, proxy, p.abi, "upgradeTo", [v2.address]);
   withdraw = (to, amount) => encodeFunctionData({ abi: v2.abi, functionName: "withdraw", args: [to, amount] });
@@ -129,6 +135,7 @@ beforeAll(async () => {
     await send(i, checkerNet.address, checkerNetAbi, "stake", [STAKE]);
   }
   for (const i of [KEEPER, OTHER, ME]) await send(GOV, checkerNet.address, checkerNet.abi, "setSapperRun", [address(i), true]);
+  setupBlock = Number(await pub.getBlockNumber({ cacheTime: 0 }));
 }, 120_000);
 afterAll(() => anvil?.kill());
 
@@ -164,6 +171,37 @@ test("the runner stakes, replays a real bundle on a fresh fork, commits and reve
   expect(revealed.resultHash).toBe(resultHash(again));
   expect(rate(bundle, again, [], net.prices)).toMatchObject({ severity: "Critical", gainUsd: 36_000 });
 }, 120_000);
+
+// Checkers only agree when every engine measures a bundle to the same hash, so this one is pinned: a change to the
+// engine that moves it changes every Checker's vote.
+test("a bundle that reproduces measures to the same result hash as before", async () => {
+  const attacker = "0x00000000000000000000000000000000000a77ac" as Address;
+  const bundle: Bundle = { version: 1, chainId: CHAIN_ID, target: proxy, forkBlock: setupBlock, attacker, calls: [{ to: proxy, data: withdraw(attacker, parseEther("12")), value: "0" }], claim: { kind: "balance", token: "eth" } };
+  const m = await measure(bundle);
+  expect(m).toMatchObject({ confirmed: true, txs: [{ status: "success", gasUsed: "33595", created: null }] });
+  expect(resultHash(m)).toBe("0x44d8ae8b1e7fe182fc88d5f24407cbefd7e2b46897d8453b99685d015c4e44a4");
+}, 60_000);
+
+test("a fork of HyperEVM takes its 30M block gas limit, and a fork of the wrong chain is refused", async () => {
+  const upstream = await startAnvil(["--chain-id", "999", "--gas-limit", "2000000"]);
+  try {
+    await createTestClient({ mode: "anvil", transport: http(upstream.url) }).mine({ blocks: 3 });
+    const f = await fork({ upstream: upstream.url, block: 2, chainId: 999 });
+    try {
+      expect((await f.pub.getBlock()).gasLimit).toBe(30_000_000n);
+      const from = "0x00000000000000000000000000000000000000aa" as Address;
+      await f.test.impersonateAccount({ address: from });
+      await f.test.setBalance({ address: from, value: parseEther("1") });
+      const hash = (await f.test.request({ method: "eth_sendTransaction" as never, params: [{ from, to: from, data: "0x", value: "0x0", gas: "0x1c9c380", gasPrice: "0x0" }] as never })) as Hex;
+      expect((await mined(f, hash)).status).toBe("success");
+    } finally {
+      await f.stop();
+    }
+    await expect(fork({ upstream: url, block: 1, chainId: 999 })).rejects.toThrow("upstream RPC serves chain 4663, the fork needs chain 999");
+  } finally {
+    upstream.proc.kill();
+  }
+}, 60_000);
 
 test("no bundle on file, or one that is not the claimed one, is voted as a failed replay", async () => {
   const runner = await checker({ rpc: url, key: KEYS[ME]!, api, log: quiet });

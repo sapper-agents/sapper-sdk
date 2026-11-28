@@ -4,6 +4,9 @@ import type { Network } from "./api";
 
 export type Session = Awaited<ReturnType<typeof connect>>;
 
+// The endpoint a bundle's fork reads from. A fork checks that it serves the bundle's chain.
+export const archiveFor = (o: { rpc: string; archiveRpc?: string; archiveRpcs?: Record<number, string> }, chainId: number) => o.archiveRpcs?.[chainId] ?? o.archiveRpc ?? o.rpc;
+
 // One operator key on Sapper's home chain. `send` waits for the receipt and fails on a revert.
 export function connect(rpc: string, key: Hex, net: Network) {
   const account = privateKeyToAccount(key);

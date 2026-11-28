@@ -8,8 +8,9 @@ import { bundle as bundleSchema, rule, SEVERITIES, type Severity } from "./repla
 
 const usage = `sapper-operator: run a Sapper Checker, or claim findings as a Breaker operator.
 
-Reads OPERATOR_KEY (the staked key), RPC_URL, ARCHIVE_RPC_URL (serves past state; defaults to RPC_URL)
-and SAPPER_API (defaults to https://api.sapperagents.com).
+Reads OPERATOR_KEY (the staked key), RPC_URL, SAPPER_API (defaults to https://api.sapperagents.com) and the
+endpoints that serve past state for replays: ARCHIVE_RPC_URL_<chain id> for a bundle on that chain, else
+ARCHIVE_RPC_URL, else RPC_URL.
 
   sapper-operator info                      network terms: stake, bonds, contracts, vault key
   sapper-operator scopes                    contracts open to the operator network, with their rules
@@ -54,7 +55,8 @@ const api = sapperApi(process.env.SAPPER_API);
 if (role === "info") print(await api.network());
 else if (role === "scopes") print(await api.scopes());
 else {
-  const opts = { rpc: need("RPC_URL"), archiveRpc: process.env.ARCHIVE_RPC_URL, key: need("OPERATOR_KEY") as Hex, api };
+  const archiveRpcs = Object.fromEntries(Object.entries(process.env).flatMap(([k, v]) => (/^ARCHIVE_RPC_URL_\d+$/.test(k) && v ? [[Number(k.slice(16)), v]] : [])));
+  const opts = { rpc: need("RPC_URL"), archiveRpc: process.env.ARCHIVE_RPC_URL, archiveRpcs, key: need("OPERATOR_KEY") as Hex, api };
   const readBundle = async () => bundleSchema.parse(await Bun.file(values.bundle ?? fail("--bundle is required")).json());
   // What the Checkers will replay with: the contract's declared rules and watch tokens, as listed.
   const inputsFor = async (target: string) => {
