@@ -59,17 +59,19 @@ Publishing is done by hand, from a clean checkout of `main` with CI green. Remov
 before publishing it once the Elysium release is live. Publish `@sapper-agents/client` before the packages that depend
 on it.
 
-npm (the account must belong to the `sapper-agents` organisation):
+npm (the account must belong to the `sapper-agents` organisation). The operator kit and Snap tests deploy Sapper's
+contracts from the submodule and the fixtures, so build those first:
 
 ```sh
-cd agents/typescript && npm ci
-npm publish -w client --access public
-npm publish -w agentkit --access public
-npm publish -w plugin-sapper --access public
-cd ../../mcp && npm ci && npm test && npm publish --access public
-cd ../hardhat && npm ci && npm test && npm publish --access public
-cd ../operator && bun install --frozen-lockfile && bun test && npm publish --access public
-cd ../metamask-snap && npm ci && npm test && npm publish
+git clone --recurse-submodules https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
+(cd contracts && forge soldeer install && forge build)
+forge build --root fixtures
+
+(cd agents/typescript && npm ci && npm publish -w client --access public && npm publish -w agentkit --access public && npm publish -w plugin-sapper --access public)
+(cd mcp && npm ci && npm test && npm publish --access public)
+(cd hardhat && npm ci && npm test && npm publish --access public)
+(cd operator && bun install --frozen-lockfile && bun test && npm publish --access public)
+(cd metamask-snap && npm ci && npm test && npm publish)
 ```
 
 `prepublishOnly` builds and tests the agent packages; `prepack` builds the Hardhat plugin; the Snap's
