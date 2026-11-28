@@ -602,7 +602,7 @@ class SapperClient:
         with _reading("scan order"):
             status = str(body["status"])
         if not body.get("disclosure"):
-            pending = status in ("finding", "replaying")
+            pending = status in ("finding", "advisory", "replaying")
             raise SapperError("not_ready", "The report is still being sealed. Try again shortly." if pending else f"This scan has no report ({STAGES.get(status, status)}).")
         own = key if isinstance(key, DisclosureKey) else self.disclosure_key(key)
         if body.get("sealedTo") and body["sealedTo"] != own.public_key:

@@ -416,6 +416,10 @@ def test_an_order_id_with_anything_around_it_is_refused_before_a_request(owner):
 def test_an_advisory_is_done_and_found_and_says_no_replay_confirmed_it(owner):
     api, client = connect(owner)
     order = client.scan(VAULT, owner).order
+    api.orders[order]["status"] = "advisory"
+    with pytest.raises(SapperError) as e:
+        client.open_report(order, owner)
+    assert e.value.code == "not_ready" and str(e.value) == "The report is still being sealed. Try again shortly."
     api.confirm(order, "High", "advisory")
     r = client.scan_result(order)
     assert (r.status, r.done, r.found, r.advisory, r.severity, r.report_ready) == ("advisory", True, True, True, "High", True)
