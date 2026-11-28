@@ -1,7 +1,7 @@
 {
   "name": "@sapper-agents/mcp",
   "version": "0.2.0",
-  "description": "Check a smart contract with Sapper from any MCP client: watch status, bounty pot, one-off scans paid over x402 or with scan time, sealed reports opened on your machine.",
+  "description": "Check a smart contract with Sapper from any MCP client, and open your scan reports on your own machine.",
   "type": "module",
   "bin": {
     "sapper-mcp": "bin/sapper-mcp.mjs"

@@ -10,7 +10,7 @@ const TREASURY = "0x000000000000000000000000000000000000BEEF";
 const USDC_ELYSIUM = "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65";
 const SAPR = "0x00000000000000000000000000000000000000cc";
 
-// The door's offer with Elysium as home, in its order; then the home lane of a Robinhood Chain home.
+// Sapper's offer with Elysium as home, in its order; then the home lane of a Robinhood Chain home.
 const base = { scheme: "exact", network: "eip155:8453", amount: "25000000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: TREASURY, maxTimeoutSeconds: 600, extra: { name: "USD Coin", version: "2" } };
 const usdc = { scheme: "exact", network: "eip155:99901", amount: "25000000", asset: USDC_ELYSIUM, payTo: TREASURY, maxTimeoutSeconds: 600, extra: { assetTransferMethod: "permit2", name: "USDC", version: "1" } };
 const sapr = { scheme: "exact", network: "eip155:99901", amount: "5387566983263000000000000", asset: SAPR, payTo: TREASURY, maxTimeoutSeconds: 300, extra: { assetTransferMethod: "permit2", quote: { id: "b22edc4f-82d1-415a-a425-6e42090a803b", charged: "20000000", amount: "5387566983263000000000000", discountBps: 2000 } } };

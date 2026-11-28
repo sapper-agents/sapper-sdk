@@ -200,7 +200,7 @@ async function prepare(client, { target, limit, rules, me }) {
   return { args, payment, lane, paying: laneText(lane) };
 }
 
-// The approval a Permit2 lane asks for once per token, sent from the paying wallet on the lane's chain and waited for.
+// The approval a Permit2 payment asks for, sent from the paying wallet on the lane's chain and waited for.
 // The RPC URL often carries a provider key, so no message here repeats it; they name the chain instead.
 async function approve(lane, tx) {
   const chainId = chainIdOf(lane);

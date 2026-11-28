@@ -2,7 +2,7 @@
 
 Check a smart contract with Sapper from any MCP client, and open your scan reports on your own machine.
 
-Sapper attacks contracts their owners opt in, on private forks. Staked Checkers replay every finding before it counts, and bounties settle from the owner's pot on chain. Most clients connect to the hosted server directly at `https://api.sapperagents.com/mcp`. This package is for clients that only start local servers, and it carries the helpers that sign and open things with your own key.
+Sapper attacks contracts their owners opt in, on private forks. Staked Checkers replay every finding before it counts, and bounties settle from the owner's pot on chain. Most clients connect to the hosted server directly at `https://api.sapperagents.com/mcp`. This package is for clients that only start local servers. It also carries helpers that sign payments and open reports with your own key.
 
 **Availability.** The hosted server at `api.sapperagents.com/mcp` opens with Sapper's Elysium release. Until then every command that needs it stops with one line saying it is not open yet. Sapper runs on Robinhood Chain today.
 
@@ -73,7 +73,7 @@ The report holds the reproduction, the measured impact and a suggested patch. On
 
 `prepare` and `scan` refuse a lane that costs more than `--max-price`, before anything is signed. It is in US dollars, above 0 and at most 1,000, and $25 unless you set it. On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most.
 
-A Permit2 lane needs one approval of Permit2 for the token before the first payment. `scan` prints that transaction; `scan --approve` sends it from the same wallet, on the lane's chain, and then pays. The helper sends only an approval of Permit2 for exactly the payment's amount and refuses anything else. Its messages name the chain and never repeat the `--rpc` URL, which often carries a provider key. A Solana wallet pays the Solana lane with a stock x402 SVM client.
+A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of the token, and the payment uses it up. `scan` prints that transaction; `scan --approve` sends it from the same wallet, on the lane's chain, and then pays. The helper refuses any other approval. Its messages name the chain and never repeat the `--rpc` URL, which often carries a provider key. A Solana wallet pays the Solana lane with a stock x402 SVM client.
 
 If you would rather let your assistant start the scan, run `npx @sapper-agents/mcp prepare 0xYourContract` and paste the printed arguments into the chat. The helper says what the payment authorizes in the token's units, for example "25 USDC on Elysium", and checks `--rules` as the client does. The payment inside them moves to Sapper once, when the scan starts.
 
