@@ -4,10 +4,15 @@ Sapper tools for LangChain. Your agent checks a contract with Sapper before it t
 
 Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts.
 
-**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. The package is not on PyPI yet.
+**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. Until that release, the status check and the scan answer that this part of Sapper's API is not open yet.
+
+Sapper publishes `langchain-sapper` and the client it is built on, `sapper-agents`, on PyPI with the Elysium release. Until then, install both from a clone of this repository, `sapper-agents` first:
 
 ```sh
-pip install langchain-sapper langchain langchain-anthropic
+git clone https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
+pip install ./agents/python/sapper-agents
+pip install ./agents/python/langchain-sapper
+pip install langchain langchain-anthropic
 ```
 
 `langchain` and `langchain-anthropic` run the agent below on Claude; the toolkit itself needs only `langchain-sapper`.
@@ -36,35 +41,45 @@ Without a signer the toolkit holds the two free tools. To let the agent scan con
 ```python
 import os
 
-from eth_account import Account
-from langchain_sapper import SapperToolkit, signer_from_account
+from langchain_sapper import SapperToolkit, signer_from_key
 
-wallet = signer_from_account(Account.from_key(os.environ["AGENT_KEY"]))
+wallet = signer_from_key(os.environ["AGENT_KEY"])   # 64 hex characters, with or without 0x
 toolkit = SapperToolkit(signer=wallet)
 ```
 
-The key stays in your process; only signatures leave it. The scan pays on the first lane in Sapper's offer the wallet can sign (pass `SapperClient(lane=...)` to choose; $SAPR is paid only with `lane="sapr"`), and a Permit2 lane on Elysium needs one token approval the first time: the tool returns that transaction and charges nothing, or sends it with `SapperToolkit(signer=..., approve=True)`. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, the scan refuses a contract Sapper already watches and any lane that costs more than $25. On $SAPR that limit is checked against Sapper's quote for the token.
+The key stays in your process; only signatures leave it. The scan pays on the first lane in Sapper's offer the wallet can sign ($SAPR only with `SapperClient(lane="sapr")`), and a Permit2 lane on Elysium needs one token approval the first time: the tool returns that transaction and charges nothing, unless the toolkit has `approve=True`, which lets it send that approval for the exact amount. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, the scan refuses a contract Sapper already watches and any lane that costs more than $25. On $SAPR that limit is checked against Sapper's quote for the token.
+
+The price limit and the lane are settings of the client. `SapperToolkit` takes `client`, `signer` and `approve`, and raises `TypeError` on any other keyword:
+
+```python
+from langchain_sapper import SapperClient, SapperToolkit
+
+client = SapperClient(max_price=20_000_000, lane="elysium")   # max_price in micro-dollars: $20
+toolkit = SapperToolkit(client=client, signer=wallet, approve=True)
+```
+
+A refusal comes back as text that starts with `Sapper: `, and so do arguments that do not fit a tool's schema: `Sapper: "0x123" is not a contract address.`
 
 ## Reports
 
-Tool results carry found or not found and the severity, never finding details. The report is sealed to the wallet that paid. Your code opens it with the order id from the scan tool's answer:
+Tool results carry found or not found and the severity, never finding details. The report is sealed to the wallet that paid. Your code opens it with the order id from the scan tool's answer. This runs once the Elysium release is out, with `AGENT_KEY` set to the key of a wallet that controls the contract and holds the price of a scan:
 
 ```python
 import json
 import os
 
-from eth_account import Account
-from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
+from langchain_sapper import SapperClient, SapperToolkit, signer_from_key
 
 client = SapperClient()
-wallet = signer_from_account(Account.from_key(os.environ["AGENT_KEY"]))
+wallet = signer_from_key(os.environ["AGENT_KEY"])
 check, result, scan = SapperToolkit(client=client, signer=wallet).get_tools()
 
-# A refusal comes back as text that starts with "Sapper: ", and json.loads raises on it.
-started = json.loads(scan.invoke({"contract": "0x5FbDB2315678afecb367f032d93F642f64180aa3"}))   # replace with a contract this wallet controls
-order_id = started["order"]
+answer = scan.invoke({"contract": "0x5FbDB2315678afecb367f032d93F642f64180aa3"})   # replace with a contract this wallet controls
+if answer.startswith("Sapper: "):
+    raise SystemExit(answer)   # a refusal, in words
+order_id = json.loads(answer)["order"]
 
-if client.wait_for_result(order_id).found:
+if client.wait_for_result(order_id).found:   # SapperError "timed_out" after 20 minutes; the scan keeps running
     report = client.open_report(order_id, wallet)   # reproduction, measured impact, suggested patch
 ```
 

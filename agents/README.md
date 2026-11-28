@@ -2,7 +2,7 @@
 
 Packages that let agents check a contract with Sapper before they touch it, and buy one-off scans of contracts their own wallet controls.
 
-**Availability.** These packages work with Sapper's Elysium release, which opens the routes they call on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. None is on npm or PyPI yet.
+**Availability.** These packages work with Sapper's Elysium release, which opens the routes they call on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. None is on npm or PyPI yet; the Python packages are published with the Elysium release, and each README shows how to install them from this repository until then.
 
 | Package | Registry | Framework |
 | --- | --- | --- |
@@ -25,4 +25,4 @@ pytest -q -p no:asyncio sapper-agents/tests langchain-sapper/tests
 
 `typescript/examples` and `python/examples` hold one agent per framework. Each checks a watched vault, buys a scan of its own vault and opens the report. They read their settings from the environment: `AGENT_KEY` (the wallet that owns `OWN`), `WATCHED` (a contract Sapper watches), `OWN` (a contract the wallet controls), and optionally `SAPPER_API_URL`, `SAPPER_CHAIN_ID`, `SAPPER_LANE`, `RPC_URL` (for the chain Sapper settles on) and `SAPPER_APPROVE_PERMIT2=true`, which lets the agent send the one Permit2 approval a lane may need. Without it, the agent stops at that approval and is charged nothing. Run a Python agent from its folder, for example `cd python/examples && python openai_agents_agent.py`; `langchain_claude.py` runs on Claude and also needs `ANTHROPIC_API_KEY`.
 
-The tests run each package against a stand-in for Sapper's API that checks payments and signatures the way the real one does, so they need no chain and no network.
+The tests run each package against a stand-in for Sapper's API that checks payments and signatures the way the real one does, so they need no chain and no network. For Python that stand-in is `python/sapper-agents/tests/fake_api.py`, which runs in the test process and is not part of the package.
