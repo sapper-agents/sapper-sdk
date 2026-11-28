@@ -1,12 +1,17 @@
-"""Tool wording shared by every Python adapter. Kept in step with @sapper-agents/client so all frameworks read alike."""
+"""Tool wording and arguments shared by every Python adapter. Kept in step with @sapper-agents/client so all frameworks
+read alike."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from typing import Any, Callable, TypeVar
+from typing import Annotated, Any, Callable, Optional, TypeVar
 
-from .client import ContractStatus, SapperError, ScanOrder, ScanResult, _reading
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+from pydantic_core import PydanticCustomError
+
+from .client import ContractStatus, SapperError, ScanOrder, ScanResult, _address, _order_id, _reading
+from .rules import Rule, check_rules
 
 T = TypeVar("T")
 
@@ -87,6 +92,69 @@ def error_text(err: SapperError) -> str:
     return f"Sapper: {err}"
 
 
+def _checked(check: Callable[[Any], Any]) -> BeforeValidator:
+    """Runs the client's own check before the schema's, so a tool refuses an argument in the client's words."""
+
+    def run(value: Any) -> Any:
+        try:
+            check(value)
+        except SapperError as err:
+            raise PydanticCustomError("sapper", str(err)) from None
+        return value
+
+    return BeforeValidator(run)
+
+
+Contract = Annotated[str, Field(description=ARG_CONTRACT, pattern=r"^0x[0-9a-fA-F]{40}$"), _checked(_address)]
+ChainId = Annotated[Optional[int], Field(description=ARG_CHAIN_ID)]
+Order = Annotated[str, Field(description=ARG_ORDER), _checked(_order_id)]
+Rules = Annotated[Optional[list[Rule]], Field(description=ARG_RULES), _checked(check_rules)]
+ScanTime = Annotated[Optional[bool], Field(description=ARG_SCAN_TIME)]
+
+
+class CheckContractArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contract: Contract
+    chain_id: ChainId = None
+
+
+class ScanContractArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contract: Contract
+    rules: Rules = None
+    scan_time: ScanTime = None
+
+
+class ScanResultArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order: Order
+
+
+def _problem(error: Any) -> str:
+    where = ".".join(str(part) for part in error["loc"])
+    kind = error["type"]
+    if kind == "sapper":
+        return str(error["msg"])
+    if kind == "json_invalid":
+        return "The arguments are not valid JSON."
+    if not where:
+        return "The arguments are not a JSON object."
+    if kind == "missing":
+        return f"{where} is missing."
+    if kind == "extra_forbidden":
+        return f"{where} is not an argument of this tool."
+    return f"{where}: {error['msg']}."
+
+
+def input_error_text(err: ValidationError) -> str:
+    """What a tool hands the model when its arguments do not fit the tool's schema."""
+    said: list[str] = []
+    for error in err.errors():
+        if (text := _problem(error)) not in said:
+            said.append(text)
+    return "Sapper: " + " ".join(said)
+
+
 def tool_result(call: Callable[[], T], output: Callable[[T], dict[str, Any]]) -> str:
     """What a tool hands the model: the call's output as JSON, or Sapper's refusal in words."""
     try:
@@ -95,19 +163,3 @@ def tool_result(call: Callable[[], T], output: Callable[[T], dict[str, Any]]) ->
             return json.dumps(output(value))
     except SapperError as err:
         return error_text(err)
-
-
-def clean_rules(rules: list[Any] | None) -> list[dict[str, Any]] | None:
-    """Tool schemas send null for left-out fields; the API wants them absent."""
-    if not rules:
-        return None
-    out = []
-    for r in rules:
-        d = r.model_dump(by_alias=True) if hasattr(r, "model_dump") else dict(r)
-        for side in ("lhs", "rhs"):
-            op = d[side]
-            d[side] = {"call": {**op["call"], "args": op["call"].get("args") or []}} if op.get("call") else {"const": op["const"]}
-        if not d.get("severity"):
-            d.pop("severity", None)
-        out.append(d)
-    return out

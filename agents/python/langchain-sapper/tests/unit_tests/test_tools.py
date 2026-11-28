@@ -2,14 +2,15 @@ import json
 import re
 
 import httpx
+import pytest
 from eth_account import Account
 from fake_api import FakeApi
 from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
-from sapper_agents import AccountSigner
+from langchain_sapper import SapperClient, SapperScanContractTool, SapperToolkit, signer_from_account
+from sapper_agents import AccountSigner, SapperError
 
 VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
 
@@ -77,3 +78,37 @@ def test_tools_answer_in_words_when_an_answer_is_unexpected_or_a_node_fails(vect
 
     with SapperClient(api_url="https://api.test\n") as unreachable:
         assert SapperToolkit(client=unreachable).get_tools()[0].invoke({"contract": VAULT}).startswith("Sapper: Could not reach Sapper at https://api.test:")
+
+
+def test_arguments_the_schema_refuses_come_back_as_text_that_starts_with_sapper(vectors):
+    owner = Account.from_key(vectors["privateKey"])
+    api = FakeApi(controllers={VAULT: owner.address})
+    client = SapperClient(api_url="https://api.test", http=api.client())
+    check, result, scan = SapperToolkit(client=client, signer=signer_from_account(owner)).get_tools()
+    assert check.invoke({"contract": "0x123"}) == 'Sapper: "0x123" is not a contract address.'
+    assert check.invoke({}) == "Sapper: contract is missing."
+    assert result.invoke({"order": "nope"}) == 'Sapper: "nope" is not a scan order id.'
+    assert scan.invoke({"contract": VAULT, "rules": [{"foo": 1}]}) == "Sapper: Rule 1 has foo, which a rule does not take. Nothing was signed."
+    assert scan.invoke({"contract": VAULT, "scan_time": True, "pay": "card"}) == "Sapper: pay is not an argument of this tool."
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("tools", ToolNode([check]))
+    graph.add_edge(START, "tools")
+    graph.add_edge("tools", END)
+    message = graph.compile().invoke({"messages": [AIMessage(content="", tool_calls=[{"name": "sapper_check_contract", "args": {"contract": "0x123"}, "id": "c1", "type": "tool_call"}])]})["messages"][-1]
+    assert (message.status, message.content) == ("error", 'Sapper: "0x123" is not a contract address.')
+    assert not api.calls
+
+
+def test_the_toolkit_refuses_settings_that_belong_on_the_client_and_a_raw_account(vectors):
+    account = Account.from_key(vectors["privateKey"])
+    for kwargs in ({"max_price": 10_000_000}, {"lane": "elysium", "signer": signer_from_account(account)}):
+        with pytest.raises(TypeError) as e:
+            SapperToolkit(**kwargs)
+        assert "SapperClient(max_price=..., lane=...)" in str(e.value)
+    toolkit = SapperToolkit(client=SapperClient(max_price=10_000_000, lane="elysium"), signer=signer_from_account(account), approve=True)
+    assert toolkit.client.max_price == 10_000_000 and toolkit.approve
+    for make in (lambda: SapperToolkit(signer=account), lambda: SapperScanContractTool(signer=account)):
+        with pytest.raises(SapperError) as e:
+            make()
+        assert e.value.code == "invalid_signer" and "signer_from_account(account)" in str(e.value)
