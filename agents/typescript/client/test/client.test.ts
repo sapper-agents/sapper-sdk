@@ -315,14 +315,14 @@ test("an advisory whose report is still sealing is pending, not missing", async 
   await expect(client.openReport(order, signer)).rejects.toThrow("The report is still being sealed");
 });
 
-test("a route Sapper has not opened yet is unavailable and says when it opens", async () => {
+test("a route the API does not offer is unavailable and names only its origin", async () => {
   const plain = () => new Response("404 Not Found", { status: 404, headers: { "content-type": "text/plain" } });
   for (const answer of [plain, () => new Response(null, { status: 404 })]) {
     const { client } = setup({ answers: { "/chains": answer, "/contracts/.*": answer } });
     for (const call of [() => client.status(VAULT), () => client.status(VAULT, { chainId: 4663 }), () => client.home()]) {
       const err = await call().catch((e) => e);
       expect(err).toMatchObject({ code: "unavailable", status: 404 });
-      expect(err.message).toBe("This part of Sapper's API opens with the Elysium release. https://api.test does not offer it yet.");
+      expect(err.message).toBe("The API at https://api.test does not offer this route.");
     }
   }
   const { client } = setup({ answers: { "/contracts/.*": () => Response.json({ error: "Unknown chain." }, { status: 404 }) } });
@@ -355,7 +355,7 @@ test("the quote works while the chain list is not open, on the lane of the chain
   const other = fakeApi({ answers: closed });
   const err = await new SapperClient({ apiUrl: "https://api.test", fetch: other.fetch }).quote().catch((e) => e);
   expect(err).toMatchObject({ code: "unavailable" });
-  expect(err.message).toContain("new SapperClient({ chainId: 4663 })");
+  expect(err.message).toContain("new SapperClient({ chainId: 99901 }) for Elysium");
   expect(err.message).toEndWith("Nothing was signed.");
 
   // When the chain list answers, it names the chain the offer's own lane pays on.

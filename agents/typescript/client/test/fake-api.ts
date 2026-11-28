@@ -33,7 +33,7 @@ export type FakeOptions = {
   lanes?: (lanes: Record<string, unknown>[]) => Record<string, unknown>[];
   /** Order lookups fail, as when the API drops a request just after a payment. */
   lookupFails?: boolean;
-  /** Answers in place of the usual ones, by path pattern, for example a router's plain 404 for a route not open yet. */
+  /** Answers in place of the usual ones, by path pattern, for example a router's plain 404 for a route the API does not offer. */
   answers?: Record<string, () => Response>;
 };
 

@@ -32,7 +32,7 @@ const refusal = (fn: () => unknown) => {
 test("the constructor refuses an option it does not take, without quoting a URL", () => {
   for (const [options, code, said] of [
     [{ lane: "bogus" }, "no_lane", 'Unknown lane "bogus". Use one of base, elysium, sapr, home'],
-    [{ chainId: -1 }, "invalid_option", "chainId is a whole number above 0, such as 4663 for Robinhood Chain, not -1."],
+    [{ chainId: -1 }, "invalid_option", "chainId is a whole number above 0, such as 99901 for Elysium, not -1."],
     [{ chainId: "abc" }, "invalid_option", 'not "abc"'],
     [{ chainId: 1.5 }, "invalid_option", "not 1.5"],
     [{ apiUrl: "nope" }, "invalid_option", "apiUrl is an http or https URL"],

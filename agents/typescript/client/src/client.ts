@@ -218,7 +218,7 @@ function laneOption(value: unknown): LaneKind | undefined {
 function chainIdOption(value: unknown): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  throw new SapperError("invalid_option", `chainId is a whole number above 0, such as 4663 for Robinhood Chain, not ${shown(value)}.`);
+  throw new SapperError("invalid_option", `chainId is a whole number above 0, such as 99901 for Elysium, not ${shown(value)}.`);
 }
 
 function apiUrlOption(value: unknown): string {
@@ -299,14 +299,14 @@ export class SapperClient {
       if (res.status === 404) throw this.#notOpen();
       throw new SapperError("request_failed", `The answer from Sapper (HTTP ${res.status}) is not JSON.`, res.status);
     }
-    // A route the API does not have yet answers with its router's plain 404, not with a JSON error.
+    // A route the API does not have answers with its router's plain 404, not with a JSON error.
     if (res.status === 404 && !isObject(body)) throw this.#notOpen();
     if (body !== null && !isObject(body)) throw new SapperError("request_failed", `The answer from Sapper (HTTP ${res.status}) is JSON but not an object.`, res.status);
     return { status: res.status, body, headers: res.headers };
   }
 
   #notOpen() {
-    return new SapperError("unavailable", `This part of Sapper's API opens with the Elysium release. ${origin(this.apiUrl)} does not offer it yet.`, 404);
+    return new SapperError("unavailable", `The API at ${origin(this.apiUrl)} does not offer this route.`, 404);
   }
 
   /** The chain Sapper settles on and the chains it watches, read once from the API. */
@@ -357,7 +357,7 @@ export class SapperClient {
     }
     const pinned = this.#chainId ?? SETTLES_ON[this.apiUrl];
     if (pinned === undefined) {
-      throw new SapperError("unavailable", `${origin(this.apiUrl)} does not list the chain Sapper settles on yet, so this client cannot tell which chain the offer's own lane pays on. Pass it as chainId, for example new SapperClient({ chainId: 4663 }) for Robinhood Chain. Nothing was signed.`);
+      throw new SapperError("unavailable", `${origin(this.apiUrl)} does not list the chain Sapper settles on, so this client cannot tell which chain the offer's own lane pays on. Pass it as chainId, for example new SapperClient({ chainId: 99901 }) for Elysium. Nothing was signed.`);
     }
     return { chainId: pinned, chain: KNOWN[pinned] ?? `Chain ${pinned}`, name: chainName };
   }
