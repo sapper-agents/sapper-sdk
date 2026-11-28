@@ -1,9 +1,9 @@
 // Generates everything the Snap compiles in for its home chain: src/deployment.ts, and the chain's
 // name in snap.manifest.json, package.json and README.md. Runs before every build.
 //
-// Home chain: HOME_CHAIN_ID when set; otherwise Elysium once contracts/deployments/99901.json exists,
-// else Robinhood Chain. SNAP_DEPLOYMENTS_DIR names another folder of deployment files, for a build
-// against a local chain; --release refuses such a build.
+// Home chain: HOME_CHAIN_ID when set; otherwise Robinhood Chain, where Sapper settles until it moves
+// to Elysium, or Elysium in a folder without 4663.json. SNAP_DEPLOYMENTS_DIR names another folder of
+// deployment files, for a build against a local chain; --release refuses such a build.
 //
 //   node scripts/sync-deployment.mjs            write the generated files
 //   node scripts/sync-deployment.mjs --check    exit 1 if one of them is stale
@@ -26,7 +26,8 @@ src/deployment.ts, and the chain's name in snap.manifest.json, package.json and 
   node scripts/sync-deployment.mjs --print    print the generated files as JSON and write nothing
   node scripts/sync-deployment.mjs --help     print this and write nothing
 
-HOME_CHAIN_ID picks the home chain (4663 or 99901); SNAP_DEPLOYMENTS_DIR reads another folder of
+HOME_CHAIN_ID picks the home chain (4663 or 99901). Without it the build is for Robinhood Chain,
+or for Elysium from a folder without 4663.json. SNAP_DEPLOYMENTS_DIR reads another folder of
 deployment files, for a build against a local chain.`;
 const FLAGS = ['--check', '--release', '--source', '--print', '--help'];
 const COMMITTED = resolve(PACKAGE, '..', 'contracts', 'deployments');
@@ -55,8 +56,9 @@ const HOMES = {
     logs: { maxSpan: 10_000_000 },
   },
 };
-// The newest home first: a chain's file appears when Sapper has moved there.
-const PREFERENCE = [99901, 4663];
+// The current home first. Elysium's record exists before Sapper moves there, so the file alone does
+// not make it home: 99901 goes first when Sapper switches.
+const PREFERENCE = [4663, 99901];
 
 const SUITE = [
   'SapperScope',
