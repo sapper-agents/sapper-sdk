@@ -331,7 +331,7 @@ describe("npx hardhat sapper", () => {
     assert.deepEqual(post.body.rules, []);
     assert.match(printed(), /Rules {6}none, so only value moved to an outside account counts/);
   });
-  it("passes with a notice while preflight checks are not open, and fails when the API is not Sapper's", async () => {
+  it("passes with a notice when the API does not offer preflight checks, and fails when the API is not Sapper's", async () => {
     const closed = (status: Response) => ({
       calls: [] as Call[],
       fetch: (async (url: string | URL | Request) => {
@@ -347,7 +347,7 @@ describe("npx hardhat sapper", () => {
       delete process.env.SAPPER_PAYER_KEY;
       Object.assign(process.env, credential);
       assert.equal((await run({}, closed(Response.json({ ok: true, components: [] })))).success, true);
-      assert.match(printed(), /Not open yet\. Preflight checks are not open yet, so nothing ran\. They open with Sapper's Elysium release; https:\/\/sapperagents\.com\/status shows what runs today\./);
+      assert.match(printed(), /Skipped\. Sapper's API at https:\/\/api\.sapperagents\.com does not offer preflight checks, so nothing ran; https:\/\/sapperagents\.com\/status shows what runs today\./);
       lines = [];
       assert.equal((await run({ apiUrl: "https://example.com" }, closed(new Response("nope", { status: 404 })))).success, false);
       assert.match(printed(), /Not started\. https:\/\/example\.com does not answer like Sapper's API: it has no \/preflight, and its \/status is not Sapper's\. Check --api-url\./);

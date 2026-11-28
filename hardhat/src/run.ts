@@ -13,7 +13,7 @@ const list = (names: string[]) => (names.length <= 1 ? names.join("") : `${names
 const rulesText = (n: number) => (n === 0 ? "with no declared rules, so only value moved to an outside account counts" : `against your ${n === 1 ? "rule" : `${n} rules`}`);
 const gate = (failOn: FailOn) => (failOn === "critical" ? "Critical" : `${failOn[0]!.toUpperCase()}${failOn.slice(1)} or higher`);
 
-const NOT_OPEN = "Preflight checks are not open yet, so nothing ran. They open with Sapper's Elysium release; https://sapperagents.com/status shows what runs today.";
+const notOffered = (origin: string) => `Sapper's API at ${origin} does not offer preflight checks, so nothing ran; https://sapperagents.com/status shows what runs today.`;
 
 // The action's messages name its own inputs. Here they are the plugin's options and settings.
 function local(text: string, ci?: boolean) {
@@ -51,8 +51,9 @@ export async function preflight(body: { contracts: { name: string }[]; rules: un
   } catch (err) {
     // Nothing ran and nothing is wrong with the project, so the task passes.
     if (err instanceof NotOpen) {
-      say(`${paint(["yellow", "bold"], "Not open yet.")} ${NOT_OPEN}`);
-      return { failed: false, reason: NOT_OPEN };
+      const why = notOffered(err.origin);
+      say(`${paint(["yellow", "bold"], "Skipped.")} ${why}`);
+      return { failed: false, reason: why };
     }
     if (err instanceof NeedsApproval) {
       const why = local(err.message, opts.ci);
