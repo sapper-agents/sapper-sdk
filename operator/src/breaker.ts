@@ -5,6 +5,8 @@ import { archiveFor, connect } from "./chain";
 import { bundle as bundleSchema, bundleHash, fork, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
 
 // `gate` is Sapper's settlement gate, for a chain this kit has no record of.
+const text = (err: unknown) => (err instanceof Error ? ((err as { shortMessage?: string }).shortMessage ?? err.message) : String(err));
+
 export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; gate?: Address; log?: (line: string) => void };
 
 // One operator key that claims findings itself: register behind an ERC-8004 agent, bond a claim,
@@ -81,8 +83,13 @@ export async function breaker(opts: BreakerOptions) {
       await opts.api.file({ findingId, operator: me, sealed, signature });
     } catch (err) {
       // A claim without a filed bundle fails its replay, so the bond is taken back instead.
-      await session.send(gate, gateAbi, "cancelBond", [findingId]);
-      throw err;
+      const filing = `Filing the bundle for ${findingId} failed (${text(err)}), so nothing was claimed.`;
+      try {
+        await session.send(gate, gateAbi, "cancelBond", [findingId]);
+      } catch (cancel) {
+        throw new AggregateError([err, cancel], `${filing} Taking the bond back failed too (${text(cancel)}): it is still posted. Run the claim again, or send cancelBond(${findingId}) to the gate yourself.`);
+      }
+      throw new Error(`${filing} The bond is back in your bond credit; \`breaker withdraw\` moves it to your address.`, { cause: err });
     }
     log(`filed the sealed bundle for ${findingId}`);
 
@@ -96,9 +103,15 @@ export async function breaker(opts: BreakerOptions) {
   // a later block. Anyone may send it, and Sapper does too; whoever is first, the result is the same.
   async function draw(findingId: Hex) {
     const pending = () => pub.readContract({ address: contracts.checkerNet, abi: checkerNetAbi, functionName: "pendingRound", args: [findingId] });
-    for (let attempt = 0; attempt < 20 && (await pending()).seedBlock !== 0n; attempt++) {
-      await session.send(contracts.checkerNet, checkerNetAbi, "draw", [findingId]).catch(() => Bun.sleep(500));
+    let last: unknown;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if ((await pending()).seedBlock === 0n) return;
+      await session.send(contracts.checkerNet, checkerNetAbi, "draw", [findingId]).catch(async (err) => {
+        last = err;
+        await Bun.sleep(500);
+      });
     }
+    if ((await pending()).seedBlock !== 0n) log(`the Checker draw for ${findingId} did not go through after 20 tries${last ? ` (last error: ${text(last)})` : ""}. Anyone may send it, and Sapper does too.`);
   }
 
   async function track(findingId: Hex) {

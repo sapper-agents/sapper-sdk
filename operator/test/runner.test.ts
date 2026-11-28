@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
-import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
+import { boxKeypair, seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { GATES, sapperOn } from "../src/chain";
 import { breaker } from "../src/breaker";
 import { checker } from "../src/checker";
@@ -360,7 +360,8 @@ test("preflight replays with the rules and watch tokens the contract is listed w
   const gateAbiFull = (await Bun.file(new URL("SapperSettlementGate.sol/SapperSettlementGate.json", CONTRACTS)).json()).abi as Abi;
   await send(GOV, net.contracts.gate, gateAbiFull, "setOperators", [operators.address]);
   const floor = { id: "assets-floor", description: "The vault keeps at least 1 ETH", lhs: { call: { target: proxy, fn: "totalAssets() view returns (uint256)", args: [] } }, op: ">=" as const, rhs: { const: parseEther("1").toString() } };
-  const listing: Api = { ...api, scopes: async () => [{ target: getAddress(proxy), chainId: CHAIN_ID, since: 1, rulesRoot: `0x${"00".repeat(32)}`, rules: [floor], watchTokens: [] }] };
+  const vault = await boxKeypair();
+  const listing: Api = { ...api, network: async () => ({ ...net, vaultKey: vault.publicKey }), scopes: async () => [{ target: getAddress(proxy), chainId: CHAIN_ID, since: 1, rulesRoot: `0x${"00".repeat(32)}`, rules: [floor], watchTokens: [] }] };
   const op = await breaker({ rpc: url, key: KEYS[OTHER]!, api: listing, gate: net.contracts.gate, log: quiet });
   expect(op.contracts.operators).toBe(operators.address);
 
@@ -369,6 +370,30 @@ test("preflight replays with the rules and watch tokens the contract is listed w
   expect(check).toMatchObject({ confirmed: true, severity: "Critical", broken: ["assets-floor"] });
   expect(check.measurement.rules.map((r) => r.id)).toEqual(["assets-floor"]);
   await expect(op.preflight({ ...bundle, chainId: 1 })).rejects.toThrow(`${proxy} on chain 1 is not open to the operator network.`);
+
+  // Filing fails, and so does taking the bond back: the claim stops with both reasons and says the bond is still posted.
+  await send(CLIENT, operators.address, operators.abi, "setOpen", [proxy, BigInt(CHAIN_ID), true]);
+  await op.register(await op.createAgent());
+  const gas = await pub.getBalance({ address: address(OTHER) });
+  const failing: Api = { ...listing, file: async () => {
+    await test_.setBalance({ address: address(OTHER), value: 0n });
+    throw new Error("Sapper's API answered 503");
+  } };
+  const stuck = await breaker({ rpc: url, key: KEYS[OTHER]!, api: failing, gate: net.contracts.gate, log: quiet });
+  const err = await stuck.claim(bundle, { title: "Withdraw lost its owner check", summary: "Any account can withdraw the vault's ether.", severity: "Critical" }).catch((e) => e);
+  await test_.setBalance({ address: address(OTHER), value: gas });
+  expect(err).toBeInstanceOf(AggregateError);
+  expect(err.errors).toHaveLength(2);
+  expect(err.message).toContain("Filing the bundle for");
+  expect(err.message).toContain("failed (Sapper's API answered 503), so nothing was claimed. Taking the bond back failed too");
+  expect(err.message).toContain("it is still posted");
+
+  // With gas back, the same claim refunds the bond it finds posted when filing fails again.
+  const refunding: Api = { ...listing, file: async () => { throw new Error("Sapper's API answered 503"); } };
+  const again = await breaker({ rpc: url, key: KEYS[OTHER]!, api: refunding, gate: net.contracts.gate, log: quiet });
+  const second = await again.claim(bundle, { title: "t", summary: "s", severity: "Critical" }).catch((e) => e);
+  expect(second.message).toContain("The bond is back in your bond credit");
+  expect(second.cause.message).toBe("Sapper's API answered 503");
 }, 60_000);
 
 async function measure(b: Bundle) {
