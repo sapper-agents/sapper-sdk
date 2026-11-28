@@ -1,6 +1,6 @@
-"""A stand-in for Sapper's public API that checks payments and signatures the way the real door does.
+"""A stand-in for Sapper's public API that checks payments and signatures the way the real API does.
 
-Sapper's own API tests run the TypeScript client against the real door; this fake follows the same answers: /chains, /scan/challenge, a 402 with PAYMENT-REQUIRED on an Elysium home, a 412 with the Permit2
+Sapper's own API tests run the TypeScript client against the real one; this fake follows the same answers: /chains, /scan/challenge, a 402 with PAYMENT-REQUIRED on an Elysium home, a 412 with the Permit2
 approval, a 202, and /scan/:id with no finding detail.
 """
 
@@ -43,7 +43,7 @@ def _message(target: str, chain_id: int, challenge: str) -> str:
 
 
 def approval(token: str, amount: int) -> dict[str, Any]:
-    """The approval the door asks for: approve(Permit2, amount) on the token, encoded as viem encodes it."""
+    """The approval Sapper asks for: approve(Permit2, amount) on the token, encoded as viem encodes it."""
     data = "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + format(amount, "064x")
     return {"to": to_checksum_address(token), "data": data, "spender": PERMIT2}
 

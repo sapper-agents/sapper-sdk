@@ -632,7 +632,7 @@ def test_the_quote_works_while_the_chain_list_is_not_open(owner):
     assert e.value.code == "unavailable" and "SapperClient(chain_id=4663)" in str(e.value) and str(e.value).endswith("Nothing was signed.")
 
 
-def test_the_chain_list_still_pins_the_quote_when_it_answers(owner):
+def test_once_the_chain_list_answers_it_pins_the_quote_over_chain_id(owner):
     api, client = connect(owner, {"chain_id": 99901})
     q = client.quote()
     assert (q.chain_id, [lane.kind for lane in q.lanes]) == (4663, ["home"])

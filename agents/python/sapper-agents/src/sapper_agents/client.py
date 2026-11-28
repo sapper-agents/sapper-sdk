@@ -29,7 +29,7 @@ DEFAULT_MAX_PRICE = 25_000_000
 # Public endpoints for the one approval a Permit2 lane may need first. Other chains need `rpc_urls`.
 PUBLIC_RPC = {99901: "https://rpc.elysium.kinetiq.xyz"}
 _KNOWN = {8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain"}
-# The chain Sapper's own API settles on while it does not list its chains, which it does from the Elysium release.
+# The chain Sapper's own API settles on until it lists its chains, with the Elysium release.
 _SETTLES_ON = {DEFAULT_API_URL: 4663}
 # Must match the message the Sapper console and @sapper-agents/client sign: a different message derives a different key.
 DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the key that opens your private Sapper findings. It does not authorize any transaction."
@@ -48,8 +48,8 @@ STAGES = {
     "paid": "Payment settled, waiting for a scanner",
     "queued": "Waiting for a scanner",
     "running": "Scanning on a private fork",
-    "replaying": "Replaying a candidate finding independently",
-    "finding": "Finding confirmed by an independent replay. Report sealed to the buyer's key",
+    "replaying": "A staked Checker is replaying a candidate finding",
+    "finding": "Finding confirmed by a staked Checker's replay. Report sealed to the buyer's key",
     "advisory": "Advisory finding: it runs through HyperCore, which a fork cannot reproduce, so no replay confirmed it. Report sealed to the buyer's key",
     "clear": "No finding in this scan",
     "ended": "Scan ended without a finding",
@@ -362,7 +362,7 @@ class ScanResult:
     status: str
     stage: str
     done: bool
-    #: True once a finding is confirmed by an independent replay or reported as an advisory, False when the scan ended without one, None while it runs.
+    #: True once a staked Checker's replay confirms a finding or Sapper reports an advisory, False when the scan ended without one, None while it runs.
     found: bool | None
     #: The finding runs through HyperCore, which a fork cannot reproduce, so no replay confirmed it.
     advisory: bool
@@ -613,7 +613,7 @@ class SapperClient:
                 sent = send(tx)
                 approved = f" in {sent}" if sent else ""
                 continue
-            # A $SAPR quote can expire between the offer and the payment: the door answers with a fresh offer.
+            # A $SAPR quote can expire between the offer and the payment: Sapper then answers with a fresh offer.
             fresh = res_headers.get("payment-required")
             if code == 402 and fresh and not refreshed:
                 refreshed = True

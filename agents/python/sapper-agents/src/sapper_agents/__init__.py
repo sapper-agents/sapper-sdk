@@ -1,4 +1,4 @@
-"""Check a smart contract with Sapper from Python: public watch status, one-off scans paid over x402, sealed reports."""
+"""Check a smart contract with Sapper before your agent touches it, and buy a one-off scan of contracts your agent controls."""
 
 from .client import (
     DEFAULT_API_URL,

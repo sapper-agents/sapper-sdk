@@ -47,7 +47,9 @@ wallet = signer_from_key(os.environ["AGENT_KEY"])   # 64 hex characters, with or
 toolkit = SapperToolkit(signer=wallet)
 ```
 
-The key stays in your process; only signatures leave it. The scan pays on the first lane in Sapper's offer the wallet can sign ($SAPR only with `SapperClient(lane="sapr")`), and a Permit2 lane on Elysium needs one token approval the first time: the tool returns that transaction and charges nothing, unless the toolkit has `approve=True`, which lets it send that approval for the exact amount. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, the scan refuses a contract Sapper already watches and any lane that costs more than $25. On $SAPR that limit is checked against Sapper's quote for the token.
+The key stays in your process; only signatures leave it. The scan pays on the first lane in Sapper's offer the wallet can sign, and on $SAPR only with `SapperClient(lane="sapr")`. A Permit2 lane on Elysium needs an approval of Permit2 for exactly the payment's amount, and the payment uses it up. Without one, the tool returns that transaction and charges nothing, unless the toolkit has `approve=True`, which lets it send the approval.
+
+The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, the scan refuses a contract Sapper already watches and any lane that costs more than $25. On $SAPR that limit is checked against Sapper's quote for the token.
 
 The price limit and the lane are settings of the client. `SapperToolkit` takes `client`, `signer` and `approve`, and raises `TypeError` on any other keyword:
 

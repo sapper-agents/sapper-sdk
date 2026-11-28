@@ -76,7 +76,7 @@ def chain_id_of(lane: dict[str, Any]) -> int:
 
 
 def read_offer(header: str | None, body: dict[str, Any] | None) -> dict[str, Any]:
-    """The offer as PAYMENT-REQUIRED carries it, or the v1 body's list when the door sends no v2 offer."""
+    """The offer as PAYMENT-REQUIRED carries it, or the v1 body's list when Sapper sends no v2 offer."""
     if header:
         return json.loads(base64.b64decode(header).decode("utf-8"))
     body = body or {}
@@ -182,7 +182,7 @@ def _b64(value: Any) -> str:
 
 
 def payment_headers(lane: dict[str, Any], resource: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, str]:
-    """The door reads a v2 payment from PAYMENT-SIGNATURE; its own lane on the settlement chain takes the v1 form."""
+    """Sapper reads a v2 payment from PAYMENT-SIGNATURE, and one on its settlement chain's own lane in the v1 form from X-PAYMENT."""
     if kind_of(lane) == "home":
         return {"x-payment": _b64({"x402Version": 1, "scheme": "exact", "network": lane["network"], "payload": payload})}
     return {"payment-signature": _b64({"x402Version": 2, **({"resource": resource} if resource else {}), "accepted": lane, "payload": payload})}

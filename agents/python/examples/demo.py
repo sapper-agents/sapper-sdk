@@ -21,7 +21,7 @@ def _needed(name: str) -> str:
 
 
 API = os.environ.get("SAPPER_API_URL", "https://api.sapperagents.com")
-# Unset, the chain Sapper settles on, where one-off scans run, read from the API when the agent starts.
+# Unset means the chain Sapper settles on, where one-off scans run, read from the API when the agent starts.
 CHAIN_ID = int(os.environ["SAPPER_CHAIN_ID"]) if os.environ.get("SAPPER_CHAIN_ID") else None
 LANE = os.environ.get("SAPPER_LANE")
 APPROVE = os.environ.get("SAPPER_APPROVE_PERMIT2") == "true"

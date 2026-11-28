@@ -28,7 +28,7 @@ print(status.watched, status.pot, status.findings)
 
 ## Scan a contract you control
 
-A one-off scan is bought from a wallet that is the contract's owner, admin or default admin. The key stays in your process: only signatures leave it. `quote()` shows what a scan costs on each way to pay Sapper offers now, for example "25 USDC on Elysium".
+A one-off scan is bought from a wallet that is the contract's owner, admin or default admin. The key stays in your process: only signatures leave it. `quote()` shows what a scan costs on each payment lane Sapper offers, for example "25 USDC on Elysium".
 
 ```python
 import os
@@ -49,7 +49,18 @@ if result.found:
 
 `signer_from_key` takes a private key of 64 hex characters, with or without `0x`. `signer_from_env()` reads it from `SAPPER_PRIVATE_KEY` and raises `SapperError` with code `no_key` when that is unset. `signer_from_account(account)` wraps an eth-account `LocalAccount`, which `scan` does not take as it is. No error repeats the key.
 
-The control proof is a signature over a one-time challenge from Sapper. The payment goes on the first lane in Sapper's offer the wallet can sign, or the one named by `lane`: `base` (USDC on Base, EIP-3009), `elysium` (USDC on Elysium, Permit2), `sapr` ($SAPR on Elysium at its quoted discount, Permit2, paid only when you name it) or `home` (the settlement asset where it takes EIP-3009). A Permit2 lane needs one approval of the token the first time: `scan` raises `SapperError` with code `approval_needed` and the exact transaction in `err.approve`, with nothing charged. Send it yourself, or pass `approve=True` and the wallet sends it over Elysium's public RPC (`signer_from_key(key, {chain_id: rpc_url})` for another endpoint), then pays. `pay="scan-time"` pays with the scan time the wallet's $SAPR has built up. Solana lanes are left to a stock x402 client with a Solana wallet.
+The wallet proves it controls the contract by signing a one-time challenge from Sapper. The payment goes on the first lane in Sapper's offer the wallet can sign, or the one named by `lane`. $SAPR pays only when you name it:
+
+| `lane` | Pays |
+| --- | --- |
+| `base` | USDC on Base, by an EIP-3009 authorization |
+| `elysium` | USDC on Elysium, by a Permit2 signature |
+| `sapr` | $SAPR on Elysium at its quoted discount, by a Permit2 signature |
+| `home` | The settlement asset on the chain Sapper settles on, where that asset takes EIP-3009 |
+
+A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of the token, and the payment uses it up. Without one, `scan` raises `SapperError` with code `approval_needed` and that transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve=True` and the wallet sends it over Elysium's public RPC, then pays; `signer_from_key(key, {chain_id: rpc_url})` names another endpoint.
+
+`pay="scan-time"` pays with the scan time the wallet's $SAPR has built up. Solana lanes are left to a stock x402 client with a Solana wallet.
 
 `rules` are invariants to test, as `Rule` objects or dicts of the same shape; `scan` refuses any other shape before it signs. Addresses may be all lowercase, all uppercase or checksummed (EIP-55), and come back checksummed.
 

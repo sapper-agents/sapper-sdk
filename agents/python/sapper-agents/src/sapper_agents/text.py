@@ -22,9 +22,9 @@ CHECK_CONTRACT_STATUS = (
 )
 SCAN_CONTRACT = (
     "Buy a one-off Sapper scan of a contract this agent's wallet controls as owner, admin or default admin. Sapper attacks the "
-    "contract on a private fork and seals any finding an independent replay confirms to this wallet's key. The wallet pays when "
-    "the scan starts, at the price Sapper quotes and never above this client's limit; the answer names what was paid. If the "
-    "payment needs a one-time token approval first, the tool returns that transaction and charges nothing, unless the wallet's "
+    "contract on a private fork and seals each finding confirmed by a staked Checker's replay to this wallet's key. The wallet "
+    "pays when the scan starts, at the price Sapper quotes and never above this client's limit; the answer names what was paid. "
+    "If the payment needs a token approval first, the tool returns that transaction and charges nothing, unless the wallet's "
     "owner allowed the tool to send it. Only call this for contracts this wallet deployed or administers. For any other contract "
     "use the status check instead: Sapper refuses scans from wallets that do not control the target. Returns an order id to "
     "follow with the scan result tool."
