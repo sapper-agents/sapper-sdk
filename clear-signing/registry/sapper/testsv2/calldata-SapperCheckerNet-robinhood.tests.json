@@ -1,0 +1,89 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperCheckerNet-robinhood.json",
+  "dataProvider": { "tokens": { "0x5fc5360d0400a0fd4f2af552add042d716f1d168": { "symbol": "USDG", "decimals": 6, "name": "Global Dollar" } } },
+  "tests": [
+    {
+      "description": "Stake the 0.05 USDG minimum as a Checker",
+      "rawTx": "0x02f84a821237808084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80a4a694fc3a000000000000000000000000000000000000000000000000000000000000c350c0",
+      "expected": {
+        "intent": "Stake as a Checker",
+        "interpolatedIntent": "Stake 0.05 USDG as a Checker",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "0.05 USDG" }]
+      }
+    },
+    {
+      "description": "Stake 500 USDG as a Checker",
+      "rawTx": "0x02f84a821237018084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80a4a694fc3a000000000000000000000000000000000000000000000000000000001dcd6500c0",
+      "expected": {
+        "intent": "Stake as a Checker",
+        "interpolatedIntent": "Stake 500 USDG as a Checker",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "500 USDG" }]
+      }
+    },
+    {
+      "description": "Start unstaking 200 USDG",
+      "rawTx": "0x02f84a821237028084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80a423095721000000000000000000000000000000000000000000000000000000000bebc200c0",
+      "expected": {
+        "intent": "Start unstaking",
+        "interpolatedIntent": "Start unstaking 200 USDG",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "200 USDG" }]
+      }
+    },
+    {
+      "description": "Withdraw stake after the cooldown",
+      "rawTx": "0x02ea821237038084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e8084bed9d861c0",
+      "expected": { "intent": "Withdraw stake", "interpolatedIntent": "Withdraw stake after cooldown", "owner": "Sapper", "fields": [] }
+    },
+    {
+      "description": "Commit a sealed vote on a finding",
+      "rawTx": "0x02f86b821237048084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80b844e3ce094dcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b66665b1f8c27a0d6e9b43c7f2e1a98d0c6b5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c0",
+      "expected": {
+        "intent": "Commit replay vote",
+        "interpolatedIntent": "Commit a sealed replay vote",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" }]
+      }
+    },
+    {
+      "description": "Reveal a vote that the finding reproduced",
+      "rawTx": "0x02f8ab821237058084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80b884397d8900cd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b666600000000000000000000000000000000000000000000000000000000000000019e4c3f2a1b0d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f1111111111111111111111111111111111111111111111111111111111111111c0",
+      "expected": {
+        "intent": "Reveal replay vote",
+        "interpolatedIntent": "Reveal a sealed replay vote",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" },
+          { "label": "Finding reproduced", "value": "true" },
+          { "label": "Result hash", "value": "0x9e4c3f2a1b0d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f" }
+        ]
+      }
+    },
+    {
+      "description": "Reveal a vote that the finding did not reproduce",
+      "rawTx": "0x02f8ab821237068084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80b884397d8900cd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111111111111111111111111111c0",
+      "expected": {
+        "intent": "Reveal replay vote",
+        "interpolatedIntent": "Reveal a sealed replay vote",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" },
+          { "label": "Finding reproduced", "value": "false" }
+        ]
+      }
+    },
+    {
+      "description": "Close the vote on a finding",
+      "rawTx": "0x02f84a821237078084016fbfc08303d0909455457b1ec47755f1aced7d6cc7c2fa90f173ed1e80a492584d80cd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666c0",
+      "expected": {
+        "intent": "Close replay vote",
+        "interpolatedIntent": "Close the vote on a finding",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" }]
+      }
+    }
+  ]
+}

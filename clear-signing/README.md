@@ -15,11 +15,13 @@ for Elysium are written when Sapper's Elysium deployment exists.
 | `calldata-SapperScope-robinhood.json` | SapperScope, the opt-in registry | `optIn`, `updateInvariants`, `updateDisclosure`, `optOut` |
 | `calldata-SapperBountyPot-robinhood.json` | SapperBountyPot | `fund`, `fundWithPermit`, `withdraw`, `setTable`, `withdrawEarnings`, `settle`, `reclaimExpired` |
 | `calldata-SapperSettlementGate-robinhood.json` | SapperSettlementGate | `dispute`, `resolve` |
+| `calldata-SapperCheckerNet-robinhood.json` | SapperCheckerNet, where Checkers stake and vote on findings | `stake`, `requestUnstake`, `withdrawStake`, `commit`, `reveal`, `finalize` |
 | `eip712-SapperScope-OptIn-robinhood.json` | SapperScope, domain `SapperScope` / `1` | `OptIn`, the signature a contract's owner gives so another account can register the contract |
 
-Amounts are in USDG (6 decimals). Every function an outside account can call has a format. The rest belong to
-Sapper's own service keys, to the admin, or to the contracts themselves, and access control keeps everyone else from
-calling them.
+Amounts are in USDG (6 decimals). In these four contracts, every function an outside account can call has a format.
+The rest belong to Sapper's own service keys, to the admin, or to the contracts themselves, and access control keeps
+everyone else from calling them. SapperValidationRegistry, which records ERC-8004 validations for agents, has no
+descriptor yet, so a wallet shows its `validationRequest` and `validationResponse` calls as raw data.
 
 `registry/sapper/` is laid out exactly as it goes into the registry. `testsv2/` holds at least one test case per
 function in the registry's format; four of them are live transactions on Robinhood Chain. `abi/4663.json` is the
