@@ -1,0 +1,9 @@
+{
+  "comment": "Anvil dev key 1 signs the disclosure message; the key and sealed box come from the code the Sapper console and API use.",
+  "privateKey": "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+  "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "signature": "0x9798b0546c3ad08ef155700064c81b3f94dd29d698a3fa760d85f5c7f7d0ba6640bf0742a5e472288da29f52aa60fbf9513e96ccd20922d54d17fc7c7b61c47d1c",
+  "publicKey": "JRI1uLfSrJxyNpYUaRhZSZ9hTZc4B5AloJM7pCVKyHA",
+  "sealed": "cX1q1HzGyDMD-x0JFysxahe2OvJLtRK-HDWIIW8goSp-cIpei5AD-bGowMr8wCsER6g_aV79nUe7LhCKaJvuN-ap9m7Pp4mVXFDjynYwZHxvs1nc-lGc7pMOag",
+  "plaintext": "{\"order\":\"o\",\"severity\":\"High\",\"title\":\"t\"}"
+}

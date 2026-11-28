@@ -1,0 +1,57 @@
+"""Shared by the example agents: settings from the environment and a readable transcript."""
+
+import json
+import os
+import time
+
+import httpx
+
+API = os.environ.get("SAPPER_API_URL", "https://api.sapperagents.com")
+# The chain Sapper settles on, where one-off scans run, unless SAPPER_CHAIN_ID names another.
+CHAIN_ID = int(os.environ.get("SAPPER_CHAIN_ID") or httpx.get(f"{API}/chains").json()["settlement"])
+LANE = os.environ.get("SAPPER_LANE")
+APPROVE = os.environ.get("SAPPER_APPROVE_PERMIT2") == "true"
+RPC = os.environ.get("RPC_URL", "http://127.0.0.1:8545")
+KEY = os.environ["AGENT_KEY"]
+WATCHED = os.environ["WATCHED"]
+OWN = os.environ["OWN"]
+
+
+def reserve_rule(vault: str) -> dict:
+    """The agent's own invariant for the vault it deployed: assets never fall below the 12 ETH reserve."""
+    return {"id": "rule-1", "description": "Vault assets never fall below the 12 ETH reserve", "lhs": {"call": {"target": vault, "fn": "totalAssets() view returns (uint256)", "args": []}}, "op": ">=", "rhs": {"const": "12000000000000000000"}}
+
+
+def _short(v):
+    return f"{v[:6]}…{v[-4:]}" if isinstance(v, str) and v.startswith("0x") and len(v) == 42 else v
+
+
+def title(text: str) -> None:
+    print(f"\n\x1b[1m{text}\x1b[0m")
+
+
+def call(tool: str, args: dict) -> None:
+    shown = {k: (f"[{len(v)} rule]" if k == "rules" and v else _short(v)) for k, v in args.items()}
+    print(f"\x1b[2m→\x1b[0m {tool} \x1b[2m{json.dumps(shown, ensure_ascii=False)}\x1b[0m")
+
+
+def reply(out: str) -> dict:
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = {}
+    print(f"\x1b[2m←\x1b[0m {data.get('summary', out)}")
+    return data
+
+
+def until(fn, done, every: float = 3):
+    while True:
+        out = fn()
+        if done(out):
+            return out
+        time.sleep(every)
+
+
+def report(r: dict) -> None:
+    lines = len(r["reproduction"].splitlines())
+    print(f"\x1b[2m■\x1b[0m Report opened on this machine with the agent's key: \x1b[1m{r['severity']}\x1b[0m · {r['title']} · {r['measurement']['reason']} · reproduction {lines} lines{' · patch drafted' if r.get('patch') else ''}")

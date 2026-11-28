@@ -1,0 +1,16 @@
+{
+  "name": "sapper-agents-typescript",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "agentkit",
+    "plugin-sapper",
+    "examples"
+  ],
+  "scripts": {
+    "build": "npm run build -w client -w agentkit -w plugin-sapper",
+    "typecheck": "npm run typecheck -w client -w agentkit -w plugin-sapper",
+    "test": "npm test -w client -w agentkit -w plugin-sapper"
+  }
+}

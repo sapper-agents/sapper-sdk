@@ -1,0 +1,245 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, http, keccak256, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { checkerNetAbi, gateAbi } from "../src/abi";
+import { seal, type Api, type Network, type ReplayPackage } from "../src/api";
+import { checker } from "../src/checker";
+import { ballot, bundleHash, fork, rate, replay, resultHash, rootCause, UNAVAILABLE, type Bundle, type Measurement } from "../src/replay";
+
+const CONTRACTS = new URL("../../contracts/out/", import.meta.url);
+const FIXTURES = new URL("../../fixtures/out/", import.meta.url);
+const CHAIN_ID = 4663;
+// Anvil's published development keys; they only ever sign on local test chains.
+const KEYS = [
+  "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+  "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+  "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a",
+  "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6",
+  "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a",
+  "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba",
+] as const satisfies readonly Hex[];
+const [GOV, CLIENT, KEEPER, BREAKER, OTHER, ME] = [0, 1, 2, 3, 4, 5];
+const address = (i: number) => privateKeyToAccount(KEYS[i]!).address.toLowerCase() as Address;
+const STAKE = 100_000_000n;
+const quiet = () => {};
+
+let anvil: Bun.Subprocess;
+let url: string;
+let pub: PublicClient;
+let test_: ReturnType<typeof createTestClient>;
+let net: Network;
+let proxy: Address;
+let withdraw: (to: Address, amount: bigint) => Hex;
+const packages = new Map<Hex, ReplayPackage | null>();
+
+const chainOf = (rpc: string) => ({ id: CHAIN_ID, name: "local", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }) as const;
+const wallet = (i: number) => createWalletClient({ chain: chainOf(url), transport: http(url), pollingInterval: 50, account: privateKeyToAccount(KEYS[i]!) });
+
+async function deploy(root: URL, file: string, name: string, args: unknown[] = [], from = GOV) {
+  const artifact = (await Bun.file(new URL(`${file}/${name}.json`, root)).json()) as { abi: Abi; bytecode: { object: Hex } };
+  const hash = await wallet(from).deployContract({ abi: artifact.abi, bytecode: artifact.bytecode.object, args: args as never });
+  return { address: (await pub.waitForTransactionReceipt({ hash })).contractAddress!.toLowerCase() as Address, abi: artifact.abi };
+}
+
+async function send(from: number, to: Address, abi: Abi | readonly unknown[], functionName: string, args: unknown[] = []) {
+  return pub.waitForTransactionReceipt({ hash: await wallet(from).writeContract({ address: to, abi: abi as Abi, functionName, args } as never) });
+}
+
+async function warp(seconds: number) {
+  await test_.increaseTime({ seconds });
+  await test_.mine({ blocks: 1 });
+}
+
+// Sapper's API as a drawn Checker sees it: the network's terms and one sealed package per finding.
+const api: Api = {
+  network: async () => net,
+  scopes: async () => [],
+  file: async () => {
+    throw new Error("not used");
+  },
+  package: async (findingId, body) => {
+    const pkg = packages.get(findingId);
+    return pkg ? { available: true, sealed: await seal(JSON.stringify(pkg), body.key) } : { available: false };
+  },
+};
+
+async function drain(amount = parseEther("12")): Promise<Bundle> {
+  const attacker = privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
+  return { version: 1, chainId: CHAIN_ID, target: proxy, forkBlock: Number(await pub.getBlockNumber({ cacheTime: 0 })), attacker, calls: [{ to: proxy, data: withdraw(attacker, amount), value: "0" }], claim: { kind: "balance", token: "eth" } };
+}
+
+// The keeper claims for Sapper's Breaker and the round is drawn in the next block. The contract is
+// not open to the operator network, so the three staked Checkers are flagged Sapper-run.
+async function claim(b: Bundle, claimedHash = bundleHash(b)) {
+  const findingId = keccak256(toHex(`finding:${claimedHash}:${Math.random()}`));
+  await send(BREAKER, net.contracts.gate, gateAbi, "postBond", [findingId, 3]);
+  const claimAbi = [{ type: "function", name: "claim", stateMutability: "nonpayable", inputs: ["bytes32", "address", "uint64", "uint64", "bytes32", "address", "uint256", "uint8"].map((type) => ({ type, name: "" })), outputs: [] }] as const;
+  await send(KEEPER, net.contracts.gate, claimAbi, "claim", [findingId, b.target, BigInt(b.chainId), BigInt(b.forkBlock), claimedHash, address(BREAKER), 0n, 0]);
+  await send(GOV, net.contracts.checkerNet, checkerNetAbi, "draw", [findingId]);
+  return findingId;
+}
+
+const voteOf = (findingId: Hex, who = address(ME)) => pub.readContract({ address: net.contracts.checkerNet, abi: checkerNetAbi, functionName: "voteOf", args: [findingId, who] });
+
+beforeAll(async () => {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  url = `http://127.0.0.1:${port}`;
+  anvil = Bun.spawn(["anvil", "--port", String(port), "--chain-id", String(CHAIN_ID), "--silent", "--host", "127.0.0.1"], { stdout: "ignore", stderr: "ignore" });
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' })).ok) break;
+    } catch {}
+    await Bun.sleep(50);
+  }
+  pub = createPublicClient({ chain: chainOf(url), transport: http(url), pollingInterval: 50 }) as PublicClient;
+  test_ = createTestClient({ chain: chainOf(url), mode: "anvil", transport: http(url) });
+
+  const token = await deploy(FIXTURES, "Token.sol", "Token");
+  const identity = await deploy(CONTRACTS, "Mocks.sol", "MockIdentity");
+  const sapper = (name: string, args: unknown[]) => deploy(CONTRACTS, `${name}.sol`, name, args);
+  const scope = await sapper("SapperScope", [address(GOV), "0x0000000000000000000000000000000000000000"]);
+  const burn = await sapper("SapperBurnBuffer", [address(GOV)]);
+  const pot = await sapper("SapperBountyPot", [token.address, address(GOV), burn.address, address(GOV)]);
+  const checkerNet = await sapper("SapperCheckerNet", [token.address, address(GOV), STAKE, address(GOV)]);
+  const validation = await sapper("SapperValidationRegistry", [identity.address]);
+  const gate = await sapper("SapperSettlementGate", [scope.address, pot.address, checkerNet.address, validation.address, address(KEEPER), address(GOV), address(GOV), address(GOV)]);
+  await send(GOV, pot.address, pot.abi, "setGate", [gate.address]);
+  await send(GOV, checkerNet.address, checkerNet.abi, "setGate", [gate.address]);
+  net = {
+    chainId: CHAIN_ID, vaultKey: "", open: false, minStake: STAKE.toString(), cooldownSeconds: 604800, slashBps: 1000, maxOpenClaims: 4, breakerShareBps: 8000,
+    contracts: { scope: scope.address, pot: pot.address, gate: gate.address, checkerNet: checkerNet.address, operators: null, bountyToken: token.address },
+    stakeToken: { address: token.address, symbol: "TUSD", decimals: 6 }, bonds: { Critical: "0", High: "0", Medium: "0", Low: "0" },
+    prices: { eth: { usd: 3000, decimals: 18 }, [token.address]: { usd: 1, decimals: 6 } },
+  };
+
+  const v1 = await deploy(FIXTURES, "Bugs.sol", "VaultV1", [], CLIENT);
+  const p = await deploy(FIXTURES, "Bugs.sol", "Proxy", [v1.address], CLIENT);
+  proxy = p.address;
+  await send(CLIENT, proxy, v1.abi, "init", [address(CLIENT)]);
+  await wallet(CLIENT).sendTransaction({ to: proxy, value: parseEther("12") });
+  const v2 = await deploy(FIXTURES, "Bugs.sol", "VaultV2", [], CLIENT);
+  await send(CLIENT, proxy, p.abi, "upgradeTo", [v2.address]);
+  withdraw = (to, amount) => encodeFunctionData({ abi: v2.abi, functionName: "withdraw", args: [to, amount] });
+  await send(CLIENT, scope.address, scope.abi, "optIn", [proxy, BigInt(CHAIN_ID), keccak256(toHex("no rules")), address(CLIENT), "0x"]);
+
+  for (const i of [CLIENT, KEEPER, OTHER, ME]) await send(GOV, token.address, token.abi, "mint", [address(i), 10n * STAKE]);
+  for (const i of [KEEPER, OTHER]) {
+    await send(i, token.address, token.abi, "approve", [checkerNet.address, STAKE]);
+    await send(i, checkerNet.address, checkerNetAbi, "stake", [STAKE]);
+  }
+  for (const i of [KEEPER, OTHER, ME]) await send(GOV, checkerNet.address, checkerNet.abi, "setSapperRun", [address(i), true]);
+}, 120_000);
+afterAll(() => anvil?.kill());
+
+test("the runner stakes, replays a real bundle on a fresh fork, commits and reveals", async () => {
+  const state = `${tmpdir()}/sapper-checker-${process.pid}.json`;
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, statePath: state, log: quiet });
+  await runner.stake(STAKE);
+  expect(await runner.status()).toMatchObject({ stake: STAKE, drawable: true, strikes: 0 });
+
+  const bundle = await drain();
+  const findingId = await claim(bundle);
+  packages.set(findingId, { bundle, rules: [], watchTokens: [], prices: net.prices });
+
+  await runner.tick();
+  const committed = await voteOf(findingId);
+  expect(committed.assigned).toBe(true);
+  expect(committed.commitment).not.toBe(`0x${"00".repeat(32)}`);
+  expect(committed.revealed).toBe(false);
+  await runner.tick();
+  expect((await voteOf(findingId)).revealed).toBe(false);
+
+  // The salt waits on disk: a runner started after a crash reveals what the first one committed.
+  await warp(6 * 60);
+  const restarted = await checker({ rpc: url, key: KEYS[ME]!, api, statePath: state, log: quiet });
+  await restarted.tick();
+  const revealed = await voteOf(findingId);
+  expect(revealed.revealed).toBe(true);
+  expect(revealed.passed).toBe(true);
+
+  // A second replay on a fresh fork measures the same bundle to the result hash the runner revealed.
+  const again = await measure(bundle);
+  expect(again.reason).toBe("attacker balance of eth increased");
+  expect(revealed.resultHash).toBe(resultHash(again));
+  expect(rate(bundle, again, [], net.prices)).toMatchObject({ severity: "Critical", gainUsd: 36_000 });
+}, 120_000);
+
+test("no bundle on file, or one that is not the claimed one, is voted as a failed replay", async () => {
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, log: quiet });
+  const bundle = await drain(parseEther("1"));
+  const unfiled = await claim(bundle);
+  const swapped = await claim(bundle, keccak256(toHex("some other bundle")));
+  packages.set(unfiled, null);
+  packages.set(swapped, { bundle, rules: [], watchTokens: [], prices: net.prices });
+
+  await runner.tick();
+  await warp(6 * 60);
+  await runner.tick();
+  for (const id of [unfiled, swapped]) expect(await voteOf(id)).toMatchObject({ revealed: true, passed: false, resultHash: UNAVAILABLE });
+}, 120_000);
+
+test("a missed window is reported and never revealed late", async () => {
+  const lines: string[] = [];
+  const runner = await checker({ rpc: url, key: KEYS[ME]!, api, log: (l) => lines.push(l) });
+  const bundle = await drain(parseEther("2"));
+  const findingId = await claim(bundle);
+  packages.set(findingId, { bundle, rules: [], watchTokens: [], prices: net.prices });
+  await warp(6 * 60);
+  await runner.tick();
+  expect((await voteOf(findingId)).commitment).toBe(`0x${"00".repeat(32)}`);
+  expect(lines.join("\n")).toContain(`missed the commit window for ${findingId}`);
+}, 60_000);
+
+test("the rubric rates by the gain the watched contract paid for and by the rules broken", () => {
+  const t = "0x00000000000000000000000000000000000000aa" as Address;
+  const usdc = "0x00000000000000000000000000000000000000cc";
+  const prices = { eth: { usd: 3000, decimals: 18 }, [usdc]: { usd: 1, decimals: 6 } };
+  const gain: Bundle = { version: 1, chainId: 1, target: t, forkBlock: 1, attacker: "0x00000000000000000000000000000000000000bb", calls: [{ to: t, data: "0x11111111", value: "0" }], claim: { kind: "balance", token: usdc } };
+  const rule: Bundle = { version: 1, chainId: 1, target: t, forkBlock: 1, attacker: "0x00000000000000000000000000000000000000bb", calls: [{ create: "0x6000", data: "0x", value: "5" }], claim: { kind: "invariant", invariantId: "a" } };
+  const m = (attacker: bigint, target: bigint, eth: bigint, broken: boolean): Measurement => ({
+    bundleHash: `0x${"00".repeat(32)}`, attackerFresh: true, privileged: false, txs: [], confirmed: true, reason: "",
+    rules: [{ id: "a", before: { id: "a", holds: true, lhs: "1", rhs: "1" }, after: { id: "a", holds: !broken, lhs: "0", rhs: "1" } }],
+    balances: [{ token: "eth", before: "1000", after: (1000n + eth).toString() }, { token: usdc, before: "0", after: attacker.toString() }],
+    target: [{ token: "eth", before: "0", after: "0" }, { token: usdc, before: (10n ** 12n).toString(), after: (10n ** 12n - target).toString() }],
+  });
+  const rules = [{ id: "a", description: "rule a", lhs: { const: "1" }, op: "==" as const, rhs: { const: "1" }, severity: "Medium" as const }];
+
+  // Taken from the watched contract in full, then only partly: the gain counts as far as the contract lost it.
+  expect(rate(gain, m(20_000_000_000n, 20_000_000_000n, 0n, false), rules, prices)).toEqual({ severity: "Critical", gainUsd: 20_000, broken: [] });
+  expect(rate(gain, m(20_000_000_000n, 150_000_000n, 0n, false), rules, prices)).toEqual({ severity: "Medium", gainUsd: 150, broken: [] });
+  // Paying more ETH in than it took out leaves no gain; the broken rule's own severity rates it.
+  expect(rate(gain, m(5_000_000n, 5_000_000n, -(10n ** 18n), true), rules, prices)).toEqual({ severity: "Medium", gainUsd: 0, broken: ["a"] });
+  // A confirmed balance claim that cannot be priced is Medium; a rule claim with nothing broken and no gain is Low.
+  expect(rate(gain, m(0n, 0n, 0n, false), rules, prices)).toEqual({ severity: "Medium", gainUsd: 0, broken: [] });
+  expect(rate(rule, m(0n, 0n, 0n, false), rules, prices)).toEqual({ severity: "Low", gainUsd: 0, broken: [] });
+  expect(rate(rule, m(0n, 0n, 0n, true), rules, prices)).toEqual({ severity: "Medium", gainUsd: 0, broken: ["a"] });
+  // A broken rule without its own severity counts as High.
+  expect(rate(rule, m(0n, 0n, 0n, true), [{ ...rules[0]!, severity: undefined }], prices)).toEqual({ severity: "High", gainUsd: 0, broken: ["a"] });
+});
+
+test("a root cause is the target and its entry points, whatever the arguments, order or claim", () => {
+  const t = "0x00000000000000000000000000000000000000aa" as Address;
+  const base: Bundle = { version: 1, chainId: 1, target: t, forkBlock: 1, attacker: "0x00000000000000000000000000000000000000bb", calls: [{ to: t, data: "0x11111111aa", value: "0" }, { to: t, data: "0x22222222", value: "0" }], claim: { kind: "balance", token: "eth" } };
+  const reordered: Bundle = { ...base, calls: [{ to: t, data: "0x22222222ff", value: "1" }, { to: t, data: "0x11111111", value: "0" }], claim: { kind: "invariant", invariantId: "a" } };
+  expect(rootCause(reordered)).toBe(rootCause(base));
+  expect(rootCause({ ...base, calls: [{ to: t, data: "0x33333333", value: "0" }] })).not.toBe(rootCause(base));
+  const bare: Bundle = { ...base, calls: [{ create: "0x6000", data: "0x", value: "0" }] };
+  expect(rootCause({ ...bare, claim: { kind: "invariant", invariantId: "a" } })).not.toBe(rootCause(bare));
+});
+
+test("a dispute ballot keeps, lowers or rejects as a duplicate", () => {
+  expect(ballot("High", "Critical", true)).toEqual({ ruling: "Duplicate", severity: "High" });
+  expect(ballot("Critical", "Medium", false)).toEqual({ ruling: "Lower", severity: "Medium" });
+  expect(ballot("Medium", "Medium", false)).toEqual({ ruling: "Keep", severity: "Medium" });
+  expect(ballot("Low", "Critical", false)).toEqual({ ruling: "Keep", severity: "Low" });
+});
+
+async function measure(b: Bundle) {
+  const f = await fork({ upstream: url, block: b.forkBlock, chainId: b.chainId });
+  try {
+    return await replay(f, b, [], []);
+  } finally {
+    await f.stop();
+  }
+}

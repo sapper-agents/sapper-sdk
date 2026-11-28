@@ -1,0 +1,58 @@
+# @sapper-agents/agentkit
+
+Sapper actions for [Coinbase AgentKit](https://github.com/coinbase/agentkit). Your agent checks a contract with Sapper before it touches it, and can buy a one-off scan of contracts its own wallet controls.
+
+Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts.
+
+**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. The package is not on npm yet.
+
+```sh
+npm install @sapper-agents/agentkit
+```
+
+```ts
+import { AgentKit } from "@coinbase/agentkit";
+import { sapperActionProvider } from "@sapper-agents/agentkit";
+
+const agentkit = await AgentKit.from({
+  walletProvider,
+  actionProviders: [sapperActionProvider()],
+});
+```
+
+Then hand `agentkit` to your framework adapter as usual, for example `getLangChainTools(agentkit)` from `@coinbase/agentkit-langchain`.
+
+| Action | What it does | Cost |
+| --- | --- | --- |
+| `check_contract_status` | Whether Sapper watches a contract, its bounty pot, confirmed and settled findings, last scan | Free |
+| `scan_contract` | Buys a one-off scan of a contract the AgentKit wallet controls, paid over x402 | The price Sapper quotes, $25 at most unless you raise `maxPrice` |
+| `get_scan_result` | Progress of a scan; once done, whether a finding was confirmed and its severity | Free |
+
+AgentKit prefixes each name with the provider class, so the model sees `SapperActionProvider_check_contract_status` and so on.
+
+## Paying for scans
+
+`scan_contract` proves control by signing Sapper's one-time challenge with the AgentKit wallet, which must be the contract's owner, admin or default admin, and pays from the same wallet on the first lane in Sapper's offer it can sign: USDC on Base, USDC or $SAPR on Elysium through Permit2, or the settlement asset where it takes EIP-3009. Pass `lane` to choose one. The model can also ask to pay with the wallet's scan time.
+
+A Permit2 lane needs one approval of the token the first time. By default the action returns that transaction and charges nothing. `sapperActionProvider({ approve: true })` lets it send the approval, for the exact amount, when the wallet is on the payment's chain.
+
+Wallet providers that sign with a key-held account can pay; this package is tested with `ViemWalletProvider`. Smart-account providers can check contracts but cannot pay, and the action says so before anything is sent.
+
+The action's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, it refuses a contract Sapper already watches and any lane that costs more than $25; pass `maxPrice` (micro-dollars) to `sapperActionProvider` to change the limit.
+
+## Reports
+
+Action results carry found or not found and the severity, never finding details. The report is sealed to the wallet that paid. Open it in your code, outside the model:
+
+```ts
+import { openReport } from "@sapper-agents/agentkit";
+
+const report = await openReport(walletProvider, orderId);   // reproduction, measured impact, suggested patch
+```
+
+## Notes
+
+- Built against `@coinbase/agentkit` 0.10.4. Compile your own action providers with `experimentalDecorators` and `emitDecoratorMetadata`; this package ships compiled.
+- AgentKit 0.10.4 reports wallet and action events to Coinbase without awaiting the request. When that endpoint refuses an event, Node sees an unhandled rejection; add a `process.on("unhandledRejection", ...)` handler if your app has none.
+
+Sapper can miss bugs and does not replace an audit. See [the documentation](https://sapperagents.com/docs).

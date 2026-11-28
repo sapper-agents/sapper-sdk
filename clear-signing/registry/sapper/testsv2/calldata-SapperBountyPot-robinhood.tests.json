@@ -1,0 +1,104 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../calldata-SapperBountyPot-robinhood.json",
+  "dataProvider": { "tokens": { "0x5fc5360d0400a0fd4f2af552add042d716f1d168": { "symbol": "USDG", "decimals": 6, "name": "Global Dollar" } } },
+  "tests": [
+    {
+      "description": "Add 0.8 USDG to the pot (live transaction)",
+      "rawTx": "0x02f84a8212371880840170142083019d6c944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a4ca1d209d00000000000000000000000000000000000000000000000000000000000c3500c0",
+      "txHash": "0x6d08a9947c11200850474f3c0724da8179c56ff7283a396596ce8c904090f1c8",
+      "expected": {
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add 0.8 USDG to bounty pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "0.8 USDG" }]
+      }
+    },
+    {
+      "description": "Add 25,000 USDG to the pot",
+      "rawTx": "0x02f84a821237808084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a4ca1d209d00000000000000000000000000000000000000000000000000000005d21dba00c0",
+      "expected": {
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add 25000 USDG to bounty pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "25000 USDG" }]
+      }
+    },
+    {
+      "description": "Add 25,000 USDG to the pot with a permit",
+      "rawTx": "0x02f8cb821237018084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80b8a4c8b4f11300000000000000000000000000000000000000000000000000000005d21dba00000000000000000000000000000000000000000000000000000000006b077f1f000000000000000000000000000000000000000000000000000000000000001b11111111111111111111111111111111111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222c0",
+      "expected": {
+        "intent": "Add to bounty pot",
+        "interpolatedIntent": "Add 25000 USDG to bounty pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "25000 USDG" }, { "label": "Permit expires", "value": "2026-11-26 00:36:47Z" }]
+      }
+    },
+    {
+      "description": "Withdraw 2,500 USDG from the pot",
+      "rawTx": "0x02f84a821237028084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a42e1a7d4d000000000000000000000000000000000000000000000000000000009502f900c0",
+      "expected": {
+        "intent": "Withdraw from bounty pot",
+        "interpolatedIntent": "Withdraw 2500 USDG from pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "2500 USDG" }]
+      }
+    },
+    {
+      "description": "Set the default bounty prices",
+      "rawTx": "0x02f8ab821237038084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80b88407a86ac900000000000000000000000000000000000000000000000000000002540be400000000000000000000000000000000000000000000000000000000009502f900000000000000000000000000000000000000000000000000000000001dcd65000000000000000000000000000000000000000000000000000000000000000000c0",
+      "expected": {
+        "intent": "Set bounty prices",
+        "interpolatedIntent": "Set Critical to 10000 USDG",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Critical", "value": "10000 USDG" },
+          { "label": "High", "value": "2500 USDG" },
+          { "label": "Medium", "value": "500 USDG" },
+          { "label": "Low", "value": "0 USDG" }
+        ]
+      }
+    },
+    {
+      "description": "Withdraw 1.25 USDG of earnings",
+      "rawTx": "0x02f84a821237048084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a46e70096e00000000000000000000000000000000000000000000000000000000001312d0c0",
+      "expected": {
+        "intent": "Withdraw earnings",
+        "interpolatedIntent": "Withdraw 1.25 USDG of earnings",
+        "owner": "Sapper",
+        "fields": [{ "label": "Amount", "value": "1.25 USDG" }]
+      }
+    },
+    {
+      "description": "Pay out a reviewed finding (live transaction)",
+      "rawTx": "0x02f84a8212370380840179b5c08303a3d3944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a4987757ddcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666c0",
+      "txHash": "0x240e0f145050cd7cc4e28e86144258e997557d7984d6925ec8b01b85ebd585b0",
+      "expected": {
+        "intent": "Pay out finding",
+        "interpolatedIntent": "Pay out a reviewed finding",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" }]
+      }
+    },
+    {
+      "description": "Pay out a reviewed finding",
+      "rawTx": "0x02f84a821237058084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a4987757ddcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666c0",
+      "expected": {
+        "intent": "Pay out finding",
+        "interpolatedIntent": "Pay out a reviewed finding",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" }]
+      }
+    },
+    {
+      "description": "Return an expired claim to its pot",
+      "rawTx": "0x02f84a821237068084016fbfc08303d090944f1b5280f5b20742f4bab3f4de6a66d89b1c7ddb80a47d2c2931cd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666c0",
+      "expected": {
+        "intent": "Refund expired claim",
+        "interpolatedIntent": "Return expired claim to pot",
+        "owner": "Sapper",
+        "fields": [{ "label": "Finding ID", "value": "0xcd792ee1f349384a6c29f76482c41b9425b18c78f84c8d5c7d540804994b6666" }]
+      }
+    }
+  ]
+}

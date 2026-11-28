@@ -1,0 +1,28 @@
+# Sapper for agent frameworks
+
+Packages that let agents check a contract with Sapper before they touch it, and buy one-off scans of contracts their own wallet controls.
+
+**Availability.** These packages work with Sapper's Elysium release, which opens the routes they call on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. None is on npm or PyPI yet.
+
+| Package | Registry | Framework |
+| --- | --- | --- |
+| `typescript/client` | npm `@sapper-agents/client` | Core client; OpenAI Agents SDK tools at `@sapper-agents/client/openai-agents` |
+| `typescript/agentkit` | npm `@sapper-agents/agentkit` | Coinbase AgentKit action provider |
+| `typescript/plugin-sapper` | npm `@sapper-agents/plugin-sapper` | ElizaOS plugin |
+| `python/sapper-agents` | PyPI `sapper-agents` | Core client; OpenAI Agents SDK tools at `sapper_agents.openai_agents` |
+| `python/langchain-sapper` | PyPI `langchain-sapper` | LangChain tools and toolkit |
+
+Every adapter calls the same two clients, so the tools read alike in every framework: a free status check, a paid scan for contracts the wallet controls, and a free result check that returns found or not found and the severity. Both clients read the chain Sapper settles on from `GET /chains`, prove control by signing a challenge from `GET /scan/challenge`, and pay on a lane of Sapper's x402 offer (USDC on Base, USDC or $SAPR on Elysium through Permit2, or the settlement asset where it takes EIP-3009) or with scan time. The TypeScript client's payment code is the GitHub Action's `src/pay.ts` ([sapper-action](https://github.com/sapper-agents/sapper-action)), copied unchanged; the Python client is a port of it. Reports are sealed to the paying wallet's key with the same derivation as the Sapper console and `@sapper-agents/mcp`; `test-vectors.json` pins it for both languages.
+
+## Develop
+
+```sh
+cd typescript && npm ci && npm run build && npm test && npm run typecheck
+cd ../python && uv venv .venv --python 3.12 && . .venv/bin/activate
+uv pip install -e "sapper-agents[openai-agents]" -e langchain-sapper langchain-tests langgraph pytest
+pytest -q sapper-agents/tests langchain-sapper/tests
+```
+
+`typescript/examples` and `python/examples` hold one agent per framework. Each checks a watched vault, buys a scan of its own vault and opens the report. They read their settings from the environment: `AGENT_KEY` (the wallet that owns `OWN`), `WATCHED` (a contract Sapper watches), `OWN` (a contract the wallet controls), and optionally `SAPPER_API_URL`, `SAPPER_CHAIN_ID`, `SAPPER_LANE` and `RPC_URL`.
+
+The tests run each package against a stand-in for Sapper's API that checks payments and signatures the way the real one does, so they need no chain and no network.

@@ -1,0 +1,70 @@
+# sapper-agents
+
+Check a smart contract with Sapper before your agent touches it, and buy a one-off scan of contracts your agent controls.
+
+Sapper attacks contracts their owners opt in, on private forks of the chains it watches. Staked Checkers replay every finding before it counts. This package is the Python client, with ready-made tools for the OpenAI Agents SDK. For LangChain, use [`langchain-sapper`](https://pypi.org/project/langchain-sapper/).
+
+**Availability.** This package works with Sapper's Elysium release, which opens the routes it calls on `api.sapperagents.com` and the payment lanes on Elysium. Sapper runs on Robinhood Chain today. The package is not on PyPI yet.
+
+```sh
+pip install sapper-agents                    # client only
+pip install "sapper-agents[openai-agents]"   # plus OpenAI Agents SDK tools
+```
+
+## Check a contract
+
+Free, needs no wallet, works for any address.
+
+```python
+from sapper_agents import SapperClient
+
+sapper = SapperClient()
+status = sapper.status("0x5FbDB2315678afecb367f032d93F642f64180aa3")
+print(status.watched, status.pot, status.findings)
+```
+
+## Scan a contract you control
+
+A one-off scan is bought from a wallet that is the contract's owner, admin or default admin. The key stays in your process: only signatures leave it. `quote()` shows what a scan costs on each way to pay Sapper offers now, for example "25 USDC on Elysium".
+
+```python
+from eth_account import Account
+from sapper_agents import SapperClient, signer_from_account
+
+sapper = SapperClient()
+wallet = signer_from_account(Account.from_key(KEY))
+
+order = sapper.scan("0xYourContract", wallet)
+result = sapper.wait_for_result(order.order)
+print(result.found, result.severity)
+
+if result.found:
+    report = sapper.open_report(order.order, wallet)   # reproduction, measured impact, suggested patch
+```
+
+The control proof is a signature over a one-time challenge from Sapper. The payment goes on the first lane in Sapper's offer the wallet can sign, or the one named by `lane`: `base` (USDC on Base, EIP-3009), `elysium` (USDC on Elysium, Permit2), `sapr` ($SAPR on Elysium at its quoted discount, Permit2) or `home` (the settlement asset where it takes EIP-3009). A Permit2 lane needs one approval of the token the first time: `scan` raises `SapperError` with code `approval_needed` and the exact transaction in `err.approve`, with nothing charged. Send it yourself, or pass `approve=True` and the wallet sends it over Elysium's public RPC (`signer_from_account(account, {chain_id: rpc_url})` for another endpoint), then pays. `pay="scan-time"` pays with the scan time the wallet's $SAPR has built up. Solana lanes are left to a stock x402 client with a Solana wallet.
+
+Before signing anything, `scan` refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `max_price` (25,000,000 micro-dollars, $25, unless you set it, compared in dollars whatever the asset). A wallet that does not control the contract is refused before payment settles.
+
+The report is sealed to a key derived from your wallet's signature, the same key the Sapper console uses. Only that wallet opens it. `scan_result` returns found or not found and the severity; finding details never appear outside the sealed report.
+
+## OpenAI Agents SDK
+
+```python
+from agents import Agent
+from sapper_agents.openai_agents import sapper_tools
+
+agent = Agent(
+    name="Treasurer",
+    instructions="Check every contract with Sapper before you deposit into it.",
+    tools=sapper_tools(),                 # status and scan results
+    # tools=sapper_tools(signer=wallet),  # adds the paid scan for contracts this wallet controls
+    # tools=sapper_tools(signer=wallet, approve=True),  # and lets it send the one Permit2 approval
+)
+```
+
+Without a signer the agent gets the free tools only. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else.
+
+## Limits
+
+Sapper can miss bugs and does not replace an audit. A scan covers what a block-pinned fork of the contract's chain can reproduce. Payments need a key-held account (EOA); smart accounts can check status but not pay. See [the documentation](https://sapperagents.com/docs).

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.types/
+example/node_modules/
+example/artifacts/
+example/cache/
+*.tgz
+test/fixture-projects/*/artifacts/
+test/fixture-projects/*/cache/

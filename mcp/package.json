@@ -1,0 +1,46 @@
+{
+  "name": "@sapper-agents/mcp",
+  "version": "0.2.0",
+  "description": "Check a smart contract with Sapper from any MCP client: watch status, bounty pot, one-off scans paid over x402 or with scan time, sealed reports opened on your machine.",
+  "type": "module",
+  "bin": {
+    "sapper-mcp": "bin/sapper-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "x402",
+    "smart-contracts",
+    "security",
+    "elysium",
+    "robinhood-chain"
+  ],
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "license": "MIT",
+  "author": "Sapper <hello@sapperagents.com>",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "libsodium-wrappers": "^0.8.4",
+    "viem": "^2.58.0"
+  }
+}

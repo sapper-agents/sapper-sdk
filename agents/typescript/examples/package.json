@@ -1,0 +1,16 @@
+{
+  "name": "sapper-agents-examples",
+  "private": true,
+  "type": "module",
+  "description": "One agent per framework: check a watched vault, then buy a scan of the agent's own vault and open the report.",
+  "dependencies": {
+    "@coinbase/agentkit": "0.10.4",
+    "@elizaos/core": "2.0.5",
+    "@openai/agents": "^0.22.0",
+    "@sapper-agents/agentkit": "^0.1.0",
+    "@sapper-agents/client": "^0.1.0",
+    "@sapper-agents/plugin-sapper": "^0.1.0",
+    "viem": "^2.58.0",
+    "zod": "^4.6.7"
+  }
+}

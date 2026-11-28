@@ -1,0 +1,47 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperSettlementGate",
+    "contract": { "deployments": [{ "chainId": 4663, "address": "0xa370f7Ef57772ca1371C7646501028BAedc5e519" }] }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Settlement Gate",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-19T00:37:00Z" },
+    "enums": { "severity": { "0": "Low", "1": "Medium", "2": "High", "3": "Critical" } }
+  },
+  "display": {
+    "formats": {
+      "dispute(bytes32 findingId,uint8 proposedSeverity,bytes32 duplicateOf)": {
+        "$id": "dispute",
+        "intent": "Contest finding",
+        "interpolatedIntent": "Contest as {proposedSeverity}",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          {
+            "path": "proposedSeverity",
+            "label": "Proposed severity",
+            "format": "enum",
+            "params": { "$ref": "$.metadata.enums.severity" }
+          },
+          {
+            "path": "duplicateOf",
+            "label": "Duplicate of",
+            "format": "raw",
+            "visible": { "ifNotIn": ["0x0000000000000000000000000000000000000000000000000000000000000000"] }
+          }
+        ]
+      },
+      "resolve(bytes32 findingId,uint8 finalSeverity,bool reject)": {
+        "$id": "resolve",
+        "intent": "Resolve dispute",
+        "interpolatedIntent": "Resolve a contested finding",
+        "fields": [
+          { "path": "findingId", "label": "Finding ID", "format": "raw" },
+          { "path": "reject", "label": "Reject finding", "format": "raw" },
+          { "path": "finalSeverity", "label": "Severity if kept", "format": "enum", "params": { "$ref": "$.metadata.enums.severity" } }
+        ]
+      }
+    }
+  }
+}

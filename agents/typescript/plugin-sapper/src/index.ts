@@ -1,0 +1,200 @@
+import type { Action, ActionResult, HandlerCallback, IAgentRuntime, Memory, Plugin, Provider, ProviderDataRecord } from "@elizaos/core";
+import {
+  argDescriptions,
+  cleanRules,
+  DEFAULT_API_URL,
+  descriptions,
+  dollarUnits,
+  LANE_KINDS,
+  orderOutput,
+  orderText,
+  resultOutput,
+  resultText,
+  SapperClient,
+  SapperError,
+  signerFromAccount,
+  statusOutput,
+  statusText,
+  type LaneKind,
+  type SapperSigner,
+} from "@sapper-agents/client";
+import { privateKeyToAccount } from "viem/accounts";
+
+const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
+const ORDER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+const setting = (runtime: IAgentRuntime, key: string) => {
+  const v = runtime.getSetting(key);
+  return v === null || v === undefined || v === "" ? undefined : String(v);
+};
+
+const clients = new WeakMap<IAgentRuntime, SapperClient>();
+export function sapperClient(runtime: IAgentRuntime) {
+  let client = clients.get(runtime);
+  if (!client) {
+    const maxPrice = setting(runtime, "SAPPER_MAX_PRICE");
+    const chainId = setting(runtime, "SAPPER_CHAIN_ID");
+    const lane = setting(runtime, "SAPPER_LANE");
+    if (lane && !LANE_KINDS.includes(lane as LaneKind)) throw new SapperError("no_lane", `SAPPER_LANE must be one of ${LANE_KINDS.join(", ")}, got ${lane}.`);
+    client = new SapperClient({
+      apiUrl: setting(runtime, "SAPPER_API_URL") ?? DEFAULT_API_URL,
+      chainId: chainId ? Number(chainId) : undefined,
+      maxPrice: maxPrice ? dollarUnits(maxPrice) : undefined,
+      lane: lane as LaneKind | undefined,
+      fetch: (runtime.fetch as typeof fetch | null | undefined) ?? undefined,
+    });
+    clients.set(runtime, client);
+  }
+  return client;
+}
+
+/** The wallet that pays for scans. Only SAPPER_PRIVATE_KEY is read: paying is something the agent's owner turns on. */
+export function sapperSigner(runtime: IAgentRuntime): SapperSigner | null {
+  const key = setting(runtime, "SAPPER_PRIVATE_KEY");
+  if (!key) return null;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new SapperError("unsupported_wallet", "SAPPER_PRIVATE_KEY must be a 0x-prefixed 32-byte hex private key.");
+  const rpc = setting(runtime, "SAPPER_RPC_URL");
+  const chainId = setting(runtime, "SAPPER_RPC_CHAIN_ID");
+  return signerFromAccount(privateKeyToAccount(key as `0x${string}`), rpc ? { rpcUrls: { [Number(chainId ?? 99901)]: rpc } } : {});
+}
+
+const param = (options: unknown, name: string) => {
+  const value = (options as { parameters?: Record<string, unknown> } | undefined)?.parameters?.[name];
+  return value === null || value === undefined || value === "" ? undefined : value;
+};
+
+const addressIn = (options: unknown, message: Memory) => (param(options, "contract") as string | undefined) ?? message.content.text?.match(ADDRESS)?.[0];
+
+async function reply(name: string, callback: HandlerCallback | undefined, work: () => Promise<{ text: string; data: object }>): Promise<ActionResult> {
+  try {
+    const { text, data } = await work();
+    await callback?.({ text, actions: [name] });
+    return { success: true, text, data: data as ProviderDataRecord };
+  } catch (err) {
+    if (!(err instanceof SapperError)) throw err;
+    const text = `Sapper: ${err.message}`;
+    await callback?.({ text, actions: [name] });
+    return { success: false, text, error: err, data: { code: err.code } };
+  }
+}
+
+const missing = async (name: string, callback: HandlerCallback | undefined, what: string): Promise<ActionResult> => {
+  const text = `I need ${what} to do that.`;
+  await callback?.({ text, actions: [name] });
+  return { success: false, text };
+};
+
+export const checkContractStatus: Action = {
+  name: "SAPPER_CHECK_CONTRACT",
+  similes: ["CHECK_CONTRACT_WITH_SAPPER", "SAPPER_STATUS", "IS_CONTRACT_WATCHED"],
+  description: descriptions.checkContractStatus,
+  parameters: [
+    { name: "contract", description: argDescriptions.contract, required: true, schema: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" } },
+    { name: "chainId", description: argDescriptions.chainId, required: false, schema: { type: "number" } },
+  ],
+  validate: async () => true,
+  handler: async (runtime, message, _state, options, callback) => {
+    const contract = addressIn(options, message);
+    if (!contract) return missing("SAPPER_CHECK_CONTRACT", callback, "the contract address");
+    const chainId = param(options, "chainId");
+    return reply("SAPPER_CHECK_CONTRACT", callback, async () => {
+      const s = await sapperClient(runtime).status(contract, { chainId: chainId === undefined ? undefined : Number(chainId) });
+      return { text: statusText(s), data: statusOutput(s) };
+    });
+  },
+  examples: [
+    [
+      { name: "{{user1}}", content: { text: "Before we deposit, check 0x5FbDB2315678afecb367f032d93F642f64180aa3 with Sapper." } },
+      { name: "{{agentName}}", content: { text: "Checking it with Sapper.", actions: ["SAPPER_CHECK_CONTRACT"] } },
+    ],
+  ],
+};
+
+export const scanContract: Action = {
+  name: "SAPPER_SCAN_CONTRACT",
+  similes: ["SCAN_MY_CONTRACT", "BUY_SAPPER_SCAN"],
+  description: descriptions.scanContract,
+  parameters: [
+    { name: "contract", description: argDescriptions.contract, required: true, schema: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" } },
+    { name: "rules", description: argDescriptions.rules, required: false, schema: { type: "array", items: { type: "object", additionalProperties: true } } },
+    { name: "scanTime", description: argDescriptions.scanTime, required: false, schema: { type: "boolean" } },
+  ],
+  validate: async (runtime) => Boolean(setting(runtime, "SAPPER_PRIVATE_KEY")),
+  handler: async (runtime, message, _state, options, callback) => {
+    const contract = addressIn(options, message);
+    if (!contract) return missing("SAPPER_SCAN_CONTRACT", callback, "the address of a contract this agent's wallet controls");
+    return reply("SAPPER_SCAN_CONTRACT", callback, async () => {
+      const signer = sapperSigner(runtime);
+      if (!signer) throw new SapperError("unsupported_wallet", "No wallet is set for paid scans. Set SAPPER_PRIVATE_KEY to the key that controls your contract.");
+      const scanTime = param(options, "scanTime");
+      const order = await sapperClient(runtime).scan({ contract, signer, rules: cleanRules(param(options, "rules") as never), pay: scanTime === true || scanTime === "true" ? "scan-time" : "x402", approve: setting(runtime, "SAPPER_APPROVE_PERMIT2") === "true" });
+      return { text: orderText(order), data: orderOutput(order) };
+    });
+  },
+  examples: [
+    [
+      { name: "{{user1}}", content: { text: "We just deployed our vault at 0x5FbDB2315678afecb367f032d93F642f64180aa3. Have Sapper scan it." } },
+      { name: "{{agentName}}", content: { text: "Starting a one-off Sapper scan of our vault.", actions: ["SAPPER_SCAN_CONTRACT"] } },
+    ],
+  ],
+};
+
+export const getScanResult: Action = {
+  name: "SAPPER_SCAN_RESULT",
+  similes: ["SAPPER_SCAN_STATUS", "CHECK_SCAN_PROGRESS"],
+  description: descriptions.getScanResult,
+  parameters: [{ name: "order", description: argDescriptions.order, required: true, schema: { type: "string" } }],
+  validate: async () => true,
+  handler: async (runtime, message, _state, options, callback) => {
+    const order = (param(options, "order") as string | undefined) ?? message.content.text?.match(ORDER)?.[0];
+    if (!order) return missing("SAPPER_SCAN_RESULT", callback, "the scan order id");
+    return reply("SAPPER_SCAN_RESULT", callback, async () => {
+      const r = await sapperClient(runtime).scanResult(order);
+      return { text: resultText(r), data: resultOutput(r) };
+    });
+  },
+  examples: [
+    [
+      { name: "{{user1}}", content: { text: "Is Sapper done with order 3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10?" } },
+      { name: "{{agentName}}", content: { text: "Checking the scan.", actions: ["SAPPER_SCAN_RESULT"] } },
+    ],
+  ],
+};
+
+/** Adds Sapper's public watch status of every contract address in the message (up to three) to the agent's context. */
+export const watchStatusProvider: Provider = {
+  name: "SAPPER_WATCH_STATUS",
+  description: "Sapper's public watch status of contract addresses mentioned in the message",
+  get: async (runtime, message) => {
+    const found = [...new Set((message.content.text?.match(ADDRESS) ?? []).map((a) => a.toLowerCase()))].slice(0, 3);
+    if (!found.length) return { text: "" };
+    const client = sapperClient(runtime);
+    const statuses = await Promise.all(found.map((a) => client.status(a).catch(() => null)));
+    const known = statuses.filter((s) => s !== null);
+    if (!known.length) return { text: "" };
+    return {
+      text: ["# Sapper watch status (public)", ...known.map((s) => `- ${statusText(s)}`)].join("\n"),
+      values: { sapperWatched: known.filter((s) => s.watched).map((s) => s.address).join(",") },
+      data: { sapper: known },
+    };
+  },
+};
+
+export const sapperPlugin: Plugin = {
+  name: "sapper",
+  description: "Checks whether Sapper watches a contract before the agent touches it, and buys one-off scans of contracts the agent's wallet controls.",
+  config: {
+    SAPPER_API_URL: DEFAULT_API_URL,
+    SAPPER_CHAIN_ID: null,
+    SAPPER_MAX_PRICE: null,
+    SAPPER_LANE: null,
+    SAPPER_APPROVE_PERMIT2: null,
+    SAPPER_RPC_URL: null,
+    SAPPER_RPC_CHAIN_ID: null,
+    SAPPER_PRIVATE_KEY: null,
+  },
+  actions: [checkContractStatus, scanContract, getScanResult],
+  providers: [watchStatusProvider],
+};
+
+export default sapperPlugin;

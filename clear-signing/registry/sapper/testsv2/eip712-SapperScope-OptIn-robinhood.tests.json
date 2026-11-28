@@ -1,0 +1,54 @@
+{
+  "$schema": "../../../specs/erc7730-tests-v2.schema.json",
+  "descriptor": "../eip712-SapperScope-OptIn-robinhood.json",
+  "tests": [
+    {
+      "description": "Owner lets a Safe register its contract",
+      "data": {
+        "types": {
+          "EIP712Domain": [
+            { "name": "name", "type": "string" },
+            { "name": "version", "type": "string" },
+            { "name": "chainId", "type": "uint256" },
+            { "name": "verifyingContract", "type": "address" }
+          ],
+          "OptIn": [
+            { "name": "target", "type": "address" },
+            { "name": "chainId", "type": "uint64" },
+            { "name": "invariantsRoot", "type": "bytes32" },
+            { "name": "disclosureAddr", "type": "address" },
+            { "name": "client", "type": "address" },
+            { "name": "nonce", "type": "uint256" }
+          ]
+        },
+        "primaryType": "OptIn",
+        "domain": {
+          "name": "SapperScope",
+          "version": "1",
+          "chainId": 4663,
+          "verifyingContract": "0xf026480a540d7cB05Dad60f6d6b9925c37fa0023"
+        },
+        "message": {
+          "target": "0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+          "chainId": "4663",
+          "invariantsRoot": "0x3bc8c4e2db1b4bede6839e3b0ed2cd8b39dbc034dabefc6b5adb2b1a2f192504",
+          "disclosureAddr": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+          "client": "0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF",
+          "nonce": "0"
+        }
+      },
+      "expected": {
+        "intent": "Allow contract registration",
+        "interpolatedIntent": "Let 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF register 0x10C21C8cD96f98F32b59024070939138D07c6C7c",
+        "owner": "Sapper",
+        "fields": [
+          { "label": "Contract", "value": "0x10C21C8cD96f98F32b59024070939138D07c6C7c" },
+          { "label": "Network", "value": "Robinhood Chain" },
+          { "label": "Registering account", "value": "0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF" },
+          { "label": "Disclosure address", "value": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
+          { "label": "Rules fingerprint", "value": "0x3bc8c4e2db1b4bede6839e3b0ed2cd8b39dbc034dabefc6b5adb2b1a2f192504" }
+        ]
+      }
+    }
+  ]
+}

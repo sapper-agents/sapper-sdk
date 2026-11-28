@@ -1,0 +1,61 @@
+{
+  "name": "@sapper-agents/agentkit",
+  "version": "0.1.0",
+  "description": "Sapper actions for Coinbase AgentKit: check a contract's public watch status before touching it, and buy a one-off scan of a contract your agent controls.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "keywords": [
+    "sapper",
+    "agentkit",
+    "coinbase",
+    "action-provider",
+    "smart-contracts",
+    "security",
+    "x402"
+  ],
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "agents/typescript/agentkit"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "license": "MIT",
+  "author": "Sapper <hello@sapperagents.com>",
+  "dependencies": {
+    "@sapper-agents/client": "^0.1.0",
+    "zod": "^3.23.8",
+    "viem": "^2.38.3"
+  },
+  "peerDependencies": {
+    "@coinbase/agentkit": ">=0.10.0"
+  },
+  "devDependencies": {
+    "@coinbase/agentkit": "0.10.4",
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}

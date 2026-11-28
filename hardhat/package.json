@@ -1,0 +1,46 @@
+{
+  "name": "@sapper-agents/hardhat-sapper",
+  "version": "0.2.0",
+  "description": "Hardhat 3 plugin: npx hardhat sapper deploys your contracts on a private fork, where Sapper attacks them against your rules.",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "hardhat"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "keywords": ["hardhat", "hardhat3", "hardhat-plugin", "ethereum", "smart-contracts", "security", "sapper"],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist/", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=22.10.0"
+  },
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts",
+    "prepack": "bun run scripts/build.ts"
+  },
+  "dependencies": {
+    "viem": "^2.58.0"
+  },
+  "peerDependencies": {
+    "hardhat": "^3.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "hardhat": "3.23.0",
+    "tsx": "^4.21.0",
+    "typescript": "5.9.3"
+  }
+}

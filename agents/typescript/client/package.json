@@ -1,0 +1,74 @@
+{
+  "name": "@sapper-agents/client",
+  "version": "0.1.0",
+  "description": "Check a smart contract with Sapper from your own code or agent: public watch status, one-off scans paid over x402, sealed reports opened with your key.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./openai-agents": {
+      "types": "./dist/openai-agents.d.ts",
+      "default": "./dist/openai-agents.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "keywords": [
+    "sapper",
+    "smart-contracts",
+    "security",
+    "x402",
+    "agents",
+    "openai-agents"
+  ],
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "agents/typescript/client"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "license": "MIT",
+  "author": "Sapper <hello@sapperagents.com>",
+  "dependencies": {
+    "libsodium-wrappers": "^0.8.4",
+    "viem": "^2.58.0"
+  },
+  "peerDependencies": {
+    "@openai/agents": ">=0.22.0",
+    "zod": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@openai/agents": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@openai/agents": "^0.22.0",
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2",
+    "zod": "^4.6.7"
+  }
+}

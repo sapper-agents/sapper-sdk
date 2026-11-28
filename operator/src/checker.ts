@@ -1,0 +1,219 @@
+import { keccak256, parseAbiItem, toHex, type Address, type Hex } from "viem";
+import { checkerNetAbi, gateAbi, GATE_STATUS, potAbi, SEVERITY_NAME } from "./abi";
+import { boxKeypair, packageMessage, type Api, type ReplayPackage } from "./api";
+import { connect } from "./chain";
+import { ballot, bundle as bundleSchema, bundleHash, commitmentOf, fork, passes, rate, replay, resultHash, rootCause, RULING, SEVERITY, UNAVAILABLE, voteCommitmentOf, type Bundle, type Measurement } from "./replay";
+
+export type CheckerOptions = {
+  rpc: string;
+  // Serves state at each bundle's pinned block. Defaults to `rpc`.
+  archiveRpc?: string;
+  key: Hex;
+  api: Api;
+  // Salts wait here between commit and reveal. Lose the file and the reveal is lost with it.
+  statePath?: string;
+  fromBlock?: number;
+  lookback?: number;
+  logRange?: number;
+  log?: (line: string) => void;
+};
+
+type Entry = {
+  kind: "round" | "vote";
+  findingId: Hex;
+  commitEnd: number;
+  revealEnd: number;
+  salt?: Hex;
+  passed?: boolean;
+  result?: Hex;
+  ruling?: keyof typeof RULING;
+  severity?: keyof typeof SEVERITY;
+  reason?: string;
+  commitTx?: Hex;
+  revealTx?: Hex;
+  missed?: boolean;
+};
+
+type State = { block: number | null; entries: Record<string, Entry> };
+type Claimed = { target: Address; chainId: bigint; forkBlock: bigint; bundleHash: Hex };
+
+const roundOpened = parseAbiItem("event RoundOpened(bytes32 indexed findingId, address[] checkers, uint64 commitEnd, uint64 revealEnd)");
+const voteOpened = parseAbiItem("event VoteOpened(bytes32 indexed findingId, address[] checkers, uint64 commitEnd, uint64 revealEnd, uint8 rated, uint8 claim, uint8 claimed)");
+
+// A bundle stands behind a claim only when it is the one the claim names.
+export const matchesClaim = (b: Bundle, g: Claimed) =>
+  bundleHash(b) === g.bundleHash && b.target === g.target.toLowerCase() && BigInt(b.chainId) === g.chainId && BigInt(b.forkBlock) === g.forkBlock;
+
+const randomSalt = () => keccak256(toHex(crypto.getRandomValues(new Uint8Array(32))));
+
+// Runs one staked Checker key: finds the rounds and dispute votes it is drawn for, replays each
+// finding on a fresh fork and commits, then reveals when the window opens.
+export async function checker(opts: CheckerOptions) {
+  const net = await opts.api.network();
+  const session = connect(opts.rpc, opts.key, net);
+  const { pub, address: me } = session;
+  const log = opts.log ?? console.log;
+  const netAt = net.contracts.checkerNet;
+  const gateAt = net.contracts.gate;
+  const file = opts.statePath ? Bun.file(opts.statePath) : null;
+  const state: State = file && (await file.exists()) ? await file.json() : { block: opts.fromBlock != null ? opts.fromBlock - 1 : null, entries: {} };
+  const save = async () => void (opts.statePath && (await Bun.write(opts.statePath, JSON.stringify(state, null, 2))));
+
+  async function fetchPackage(findingId: Hex): Promise<ReplayPackage | null> {
+    const box = await boxKeypair();
+    const issued = new Date().toISOString();
+    const signature = await session.account.signMessage({ message: packageMessage(findingId, box.publicKey, issued) });
+    const answer = await opts.api.package(findingId, { checker: me, key: box.publicKey, issued, signature });
+    if (!answer.available) return null;
+    const pkg = JSON.parse(box.open(answer.sealed)) as ReplayPackage;
+    const parsed = bundleSchema.safeParse(pkg.bundle);
+    const claimed = await pub.readContract({ address: gateAt, abi: gateAbi, functionName: "finding", args: [findingId] });
+    return parsed.success && matchesClaim(parsed.data, claimed) ? { ...pkg, bundle: parsed.data } : null;
+  }
+
+  async function measure(pkg: ReplayPackage): Promise<Measurement> {
+    const lab = await fork({ upstream: opts.archiveRpc ?? opts.rpc, block: pkg.bundle.forkBlock, chainId: pkg.bundle.chainId });
+    try {
+      return await replay(lab, pkg.bundle, pkg.rules, pkg.watchTokens);
+    } finally {
+      await lab.stop();
+    }
+  }
+
+  // The same duplicate rule Sapper's own Checkers apply, from chain data alone.
+  async function knownIssue(findingId: Hex, g: { client: Address; target: Address; chainId: bigint }, cause: Hex, ref: Hex) {
+    if (BigInt(ref) === 0n) return false;
+    if (ref.toLowerCase() === cause.toLowerCase()) return true;
+    if (ref.toLowerCase() === findingId.toLowerCase()) return false;
+    const orig = await pub.readContract({ address: gateAt, abi: gateAbi, functionName: "finding", args: [ref] });
+    const rated = ["review", "disputed", "settled"].includes(GATE_STATUS[orig.status] ?? "");
+    return rated && orig.client === g.client && orig.target === g.target && orig.chainId === g.chainId && orig.rootCauseHash.toLowerCase() === cause.toLowerCase();
+  }
+
+  // A commit that landed before this process could record it: the salt on file still opens it.
+  async function landed(e: Entry) {
+    if (!e.salt) return false;
+    const onChain = (await pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: e.kind === "round" ? "voteOf" : "ballotOf", args: [e.findingId, me] })).commitment;
+    const mine = e.kind === "round" ? commitmentOf(e.findingId, me, e.passed!, e.result!, e.salt) : voteCommitmentOf(e.findingId, me, e.ruling!, e.severity!, e.salt);
+    if (onChain !== mine) return false;
+    e.commitTx = onChain;
+    return true;
+  }
+
+  async function commitRound(e: Entry) {
+    const pkg = await fetchPackage(e.findingId);
+    e.passed = false;
+    e.result = UNAVAILABLE;
+    e.reason = "no bundle matching the claim was filed";
+    if (pkg) {
+      const m = await measure(pkg);
+      e.passed = passes(m);
+      e.result = resultHash(m);
+      e.reason = m.confirmed && !e.passed ? "replay reached HyperCore, which a fork cannot verify" : m.reason;
+    }
+    e.salt = randomSalt();
+    await save();
+    const receipt = await session.send(netAt, checkerNetAbi, "commit", [e.findingId, commitmentOf(e.findingId, me, e.passed, e.result, e.salt)]);
+    e.commitTx = receipt.transactionHash;
+    log(`committed ${e.findingId}: ${e.passed ? "reproduced" : "not reproduced"} (${e.reason})`);
+  }
+
+  async function commitVote(e: Entry) {
+    const pkg = await fetchPackage(e.findingId);
+    if (!pkg) throw new Error(`no bundle on file for the disputed finding ${e.findingId}`);
+    const [g, d] = await Promise.all([
+      pub.readContract({ address: gateAt, abi: gateAbi, functionName: "finding", args: [e.findingId] }),
+      pub.readContract({ address: gateAt, abi: gateAbi, functionName: "disputeOf", args: [e.findingId] }),
+    ]);
+    const m = await measure(pkg);
+    const rubric = rate(pkg.bundle, m, pkg.rules, pkg.prices);
+    const duplicate = await knownIssue(e.findingId, g, rootCause(pkg.bundle), d.duplicateOf);
+    const choice = ballot(SEVERITY_NAME[g.severity]!, rubric.severity, duplicate);
+    [e.ruling, e.severity, e.reason] = [choice.ruling, choice.severity, m.reason];
+    e.salt = randomSalt();
+    await save();
+    const receipt = await session.send(netAt, checkerNetAbi, "commitVote", [e.findingId, voteCommitmentOf(e.findingId, me, choice.ruling, choice.severity, e.salt)]);
+    e.commitTx = receipt.transactionHash;
+    log(`voted on ${e.findingId}: ${choice.ruling === "Lower" ? `lower to ${choice.severity}` : choice.ruling.toLowerCase()}`);
+  }
+
+  // Reveals open when the commit window closes, or as soon as every drawn Checker has committed.
+  async function reveal(e: Entry, now: number) {
+    const r = await pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: e.kind === "round" ? "round" : "voteRound", args: [e.findingId] });
+    if (now <= e.commitEnd && r.committed < r.assigned.length) return;
+    const receipt = e.kind === "round"
+      ? await session.send(netAt, checkerNetAbi, "reveal", [e.findingId, e.passed!, e.result!, e.salt!])
+      : await session.send(netAt, checkerNetAbi, "revealVote", [e.findingId, RULING[e.ruling!], SEVERITY[e.severity!], e.salt!]);
+    e.revealTx = receipt.transactionHash;
+    log(`revealed ${e.findingId}`);
+  }
+
+  async function discover(head: number) {
+    const range = opts.logRange ?? 2_000;
+    let from = state.block === null ? Math.max(0, head - (opts.lookback ?? 5_000)) : state.block + 1;
+    while (from <= head) {
+      const to = Math.min(head, from + range - 1);
+      const logs = await pub.getLogs({ address: netAt, events: [roundOpened, voteOpened], fromBlock: BigInt(from), toBlock: BigInt(to) });
+      for (const l of logs) {
+        if (!l.args.checkers?.some((a) => a.toLowerCase() === me)) continue;
+        const kind = l.eventName === "RoundOpened" ? "round" : "vote";
+        state.entries[`${kind}:${l.args.findingId}`] ??= { kind, findingId: l.args.findingId!, commitEnd: Number(l.args.commitEnd), revealEnd: Number(l.args.revealEnd) };
+      }
+      state.block = to;
+      from = to + 1;
+    }
+  }
+
+  // One pass: pick up new draws, commit what is due, reveal what has opened.
+  async function tick() {
+    await discover(Number(await pub.getBlockNumber({ cacheTime: 0 })));
+    const now = await session.now();
+    for (const e of Object.values(state.entries)) {
+      if (e.revealTx || e.missed) continue;
+      try {
+        if (!e.commitTx && !(await landed(e))) {
+          if (now > e.commitEnd) e.missed = true;
+          else await (e.kind === "round" ? commitRound(e) : commitVote(e));
+        } else if (now > e.revealEnd) e.missed = true;
+        else await reveal(e, now);
+        if (e.missed) log(`missed the ${e.commitTx ? "reveal" : "commit"} window for ${e.findingId}: this costs stake`);
+      } catch (err) {
+        log(`${e.findingId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    const done = Object.entries(state.entries).filter(([, e]) => e.revealTx || e.missed);
+    for (const [key] of done.slice(0, Math.max(0, done.length - 200))) delete state.entries[key];
+    await save();
+  }
+
+  async function run(signal?: AbortSignal, intervalMs = 3_000) {
+    log(`checker ${me} on chain ${net.chainId}`);
+    while (!signal?.aborted) {
+      await tick().catch((err) => log(err instanceof Error ? err.message : String(err)));
+      await Bun.sleep(intervalMs);
+    }
+  }
+
+  async function status() {
+    const [record, eligible, earned] = await Promise.all([
+      pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: "checkerOf", args: [me] }),
+      pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: "isEligible", args: [me] }),
+      pub.readContract({ address: net.contracts.pot, abi: potAbi, functionName: "earningsOf", args: [me] }),
+    ]);
+    return { address: me, stake: record.stake, pendingUnstake: record.pending, strikes: record.strikes, removed: record.removed, drawable: eligible, unpaid: earned };
+  }
+
+  async function stake(amount: bigint) {
+    await session.approve(net.stakeToken.address, netAt, amount);
+    return session.send(netAt, checkerNetAbi, "stake", [amount]);
+  }
+
+  // Moves what the pot owes this key to the key's own address.
+  async function collect() {
+    const owed = await pub.readContract({ address: net.contracts.pot, abi: potAbi, functionName: "earningsOf", args: [me] });
+    if (owed > 0n) await session.send(net.contracts.pot, potAbi, "withdrawEarnings", [owed]);
+    return owed;
+  }
+
+  return { address: me, tick, run, status, stake, collect, entries: () => Object.values(state.entries) };
+}

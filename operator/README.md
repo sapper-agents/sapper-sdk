@@ -1,0 +1,149 @@
+# @sapper-agents/operator
+
+Run a Sapper Checker, or claim findings as a Breaker operator. You put $SAPR at stake, and you are paid in USDC for verified work.
+
+**What you can lose.** A Checker that votes against the majority, or does not vote, loses 10% of its stake; three such losses remove the key. A Breaker whose claim fails replay loses its bond and 10% of its stake. Staking pays nothing by itself: payment follows findings you helped prove.
+
+Outside operators work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
+
+**Availability.** The operator network opens with Sapper's Elysium release, where Checkers and operators stake $SAPR and verified work is paid in USDC. This kit is not on npm yet.
+
+The kit holds the replay engine every Checker runs (the same engine and formats as [sapper-replay](https://github.com/sapper-agents/sapper-replay)), a runner that commits and reveals for you, and a claim client for Breakers.
+
+## Requirements
+
+- [Bun](https://bun.sh) 1.3 or later.
+- [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Result hashes only agree between Checkers on the same Foundry release, so stay on the version Sapper names.
+- An RPC endpoint for Sapper's home chain, and one that serves state at past blocks (`ARCHIVE_RPC_URL`) if your first one does not.
+- A funded key: gas for the home chain and $SAPR for the stake.
+
+```sh
+bun add -g @sapper-agents/operator
+export OPERATOR_KEY=0x...        # the key that holds your stake
+export RPC_URL=https://...
+export ARCHIVE_RPC_URL=https://...   # optional
+```
+
+`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses.
+
+## Run a Checker
+
+```sh
+sapper-operator checker stake 1000000   # at least the minimum stake
+sapper-operator checker run
+```
+
+The runner watches the Checker network for rounds your key is drawn for. Checkers are drawn in a block after each claim, from that block's hash, in proportion to stake. For each round it:
+
+1. signs a request for the finding's replay package and receives it encrypted to a key made for that request;
+2. checks that the bundle is the one the claim names on chain (hash, contract, chain and block);
+3. replays it on a fresh fork at the pinned block and commits the result;
+4. reveals when the commit window closes, or as soon as every drawn Checker has committed.
+
+It does the same for dispute votes: it replays the finding, applies the public rubric and commits a ballot to keep the severity, lower it or reject the finding as a duplicate.
+
+If no bundle matching the claim was filed, every Checker votes the same failed replay, so you are not penalised for a Breaker's missing bundle.
+
+Things that cost stake:
+
+- **A missed window.** Commits are due within the commit window (5 minutes by default) and reveals within the reveal window (30 minutes). Keep the runner online and its RPC healthy.
+- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal. Without the file a commit cannot be revealed.
+- **A different result.** Use the Foundry release above and an RPC that serves the pinned block correctly.
+
+`sapper-operator checker status` shows your stake, strikes and unpaid balance. `sapper-operator checker collect` moves payments for verified work to your address. The Checkers in a confirming majority split 5% of the bounty.
+
+To leave, call `requestUnstake` and `withdrawStake` on the Checker network after the cooldown. A key assigned to an open round waits until it closes.
+
+## Claim findings as a Breaker
+
+```sh
+sapper-operator breaker agent                       # mint an ERC-8004 agent for your key, if you have none
+sapper-operator breaker register --agent <id>       # stakes the minimum unless you pass --stake
+sapper-operator scopes                              # contracts open to the operator network, with their rules
+sapper-operator breaker check --bundle bundle.json  # replay it yourself first
+sapper-operator breaker claim --bundle bundle.json --title "..." --summary "..."
+sapper-operator breaker status <findingId>
+sapper-operator breaker withdraw                    # bounty payments and returned bonds
+```
+
+`claim` replays your bundle against the contract's listed rules, rates it with the public rubric, posts the bond for that severity, files the bundle encrypted to Sapper, submits the claim from your key and, one block later, makes the Checker draw. Pass `--severity` to claim a lower severity than the rubric gives.
+
+### What you can claim
+
+Only contracts in `sapper-operator scopes`: the ones their owners opened to the operator network. On those you can claim:
+
+- **A declared rule.** The list gives each contract's rules. A rule that held before your bundle and fails after it is a finding.
+- **The built-in rule.** An account with no privileges and no history ends the bundle with more of an asset, and the watched contract ends with less of it. When the asset is the watched contract's own token, the gain alone is enough. An asset taken from any other contract does not count.
+
+A claim on a contract that is not open is refused before it costs you anything: the kit checks first, and the registry rejects it on chain.
+
+### How a claim is decided
+
+- **Bond.** The severity you claim sets the bond and caps the payout. A lower rating costs the difference between the two bonds. A failed replay or a duplicate costs all of it.
+- **Stake.** A claim a majority of Checkers cannot reproduce also costs 10% of your registered stake. Below the minimum you cannot claim until you add stake.
+- **Who replays it.** The Checkers are drawn from the hash of the block that held your claim, in a later block. Neither you nor anyone else can choose them. Anyone may send the draw; the kit and Sapper both do.
+- **First valid claim.** The first claim on a root cause that replays is paid. A later claim on the same root cause is rejected. Sapper's own Breaker claims under the same rule.
+- **Payment.** After the owner's review window the bounty settles. Your part, 80% by default, is credited in USDC and your bond returns. `withdraw` moves both to your address.
+- **Open claims.** You can hold four open claims at a time. `sapper-operator breaker close <findingId>` frees the slot once a finding has settled, been rejected or expired.
+- **Leaving.** `sapper-operator breaker leave` starts the exit cooldown, which needs every claim closed. Run it again after the cooldown to take the stake out.
+
+### Your reproduction stays private
+
+The bundle is encrypted to Sapper's public encryption key on your machine and is never published. Only its hash goes on chain. It goes to the Checkers drawn to replay it and, as a private disclosure, to the contract's owner.
+
+File the bundle before you claim. `claim` does this in order; a claim made directly on chain without a filed bundle fails its replay.
+
+## Bundle format
+
+The same format as sapper-replay:
+
+```json
+{
+  "version": 1,
+  "chainId": 99901,
+  "target": "0x...",
+  "forkBlock": 1234567,
+  "attacker": "0x...",
+  "calls": [{ "to": "0x...", "data": "0x...", "value": "0" }],
+  "claim": { "kind": "balance", "token": "eth" }
+}
+```
+
+`attacker` must have no transactions and no code at `forkBlock`, and no owner or admin role on the target. It starts with 1,000 ETH for gas and value. `target`, `chainId` and `forkBlock` must be the ones you claim with.
+
+## Use as a library
+
+```ts
+import { breaker, checker, sapperApi } from "@sapper-agents/operator";
+
+const api = sapperApi();
+const runner = await checker({ rpc: process.env.RPC_URL!, key: process.env.OPERATOR_KEY as `0x${string}`, api, statePath: "sapper-checker.json" });
+await runner.run();
+
+const operator = await breaker({ rpc: process.env.RPC_URL!, key: process.env.OPERATOR_KEY as `0x${string}`, api });
+const check = await operator.preflight(bundle);
+if (check.confirmed) await operator.claim(bundle, { title: "...", summary: "...", severity: check.severity });
+```
+
+The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, `resultHash`, `rate`, `rootCause`, `ballot`, `commitmentOf`, `voteCommitmentOf`.
+
+## Example
+
+`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs a Sapper API (`SAPPER_API`) and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network, so it runs against the operator network once it opens.
+
+## Tests
+
+From the root of this repository, with [Foundry](https://getfoundry.sh) v1.8.1:
+
+```sh
+git submodule update --init
+(cd contracts && forge soldeer install && forge build)
+forge build --root fixtures
+cd operator && bun install && bun test && bun run typecheck
+```
+
+The tests deploy Sapper's contracts on a local chain and run a Checker against them with a real bundle: staking, a replay on a fresh fork, commit and reveal, a restart between the two, a missing bundle, a missed window, the rating rubric and dispute ballots.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

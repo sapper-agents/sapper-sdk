@@ -1,0 +1,109 @@
+{
+  "name": "@sapper-agents/plugin-sapper",
+  "version": "0.1.0",
+  "description": "Sapper for ElizaOS agents: knows whether Sapper watches a contract before the agent touches it, and buys one-off scans of contracts the agent controls.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "images",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "keywords": [
+    "plugin",
+    "elizaos",
+    "sapper",
+    "smart-contracts",
+    "security",
+    "x402"
+  ],
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "agents/typescript/plugin-sapper"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "license": "MIT",
+  "author": "Sapper <hello@sapperagents.com>",
+  "dependencies": {
+    "@sapper-agents/client": "^0.1.0",
+    "viem": "^2.58.0"
+  },
+  "peerDependencies": {
+    "@elizaos/core": ">=2.0.0"
+  },
+  "devDependencies": {
+    "@elizaos/core": "2.0.5",
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  },
+  "agentConfig": {
+    "pluginType": "elizaos:plugin:1.0.0",
+    "pluginParameters": {
+      "SAPPER_PRIVATE_KEY": {
+        "type": "string",
+        "description": "Private key of the wallet that controls your contracts and pays for one-off scans, at the price Sapper quotes. Leave unset to check contracts only.",
+        "required": false,
+        "sensitive": true
+      },
+      "SAPPER_API_URL": {
+        "type": "string",
+        "description": "Sapper API address.",
+        "required": false,
+        "default": "https://api.sapperagents.com"
+      },
+      "SAPPER_CHAIN_ID": {
+        "type": "number",
+        "description": "Chain checked by default. Leave unset for the chain Sapper settles on, read from the API.",
+        "required": false
+      },
+      "SAPPER_MAX_PRICE": {
+        "type": "string",
+        "description": "Highest price the agent pays for one scan, in US dollars, whatever the lane.",
+        "required": false,
+        "default": "25"
+      },
+      "SAPPER_LANE": {
+        "type": "string",
+        "description": "The lane to pay on from Sapper's offer: base, elysium, sapr or home. Leave unset for the first one the wallet can sign.",
+        "required": false
+      },
+      "SAPPER_APPROVE_PERMIT2": {
+        "type": "boolean",
+        "description": "Let the agent send the one Permit2 approval a lane on Elysium may need, for the exact amount. Off by default: the agent reports the transaction instead.",
+        "required": false,
+        "default": false
+      },
+      "SAPPER_RPC_URL": {
+        "type": "string",
+        "description": "RPC endpoint for that approval. Elysium's public endpoint is used when unset.",
+        "required": false
+      },
+      "SAPPER_RPC_CHAIN_ID": {
+        "type": "number",
+        "description": "Chain id SAPPER_RPC_URL serves. Default 99901, Elysium.",
+        "required": false
+      }
+    }
+  }
+}

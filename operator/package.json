@@ -1,0 +1,42 @@
+{
+  "name": "@sapper-agents/operator",
+  "version": "0.1.0",
+  "description": "Run a Sapper Checker or claim findings as a Breaker operator: the replay engine, commit and reveal, and a claim client.",
+  "license": "MIT",
+  "type": "module",
+  "author": "Sapper <hello@sapperagents.com>",
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "operator"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "bin": {
+    "sapper-operator": "src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./replay": "./src/replay/index.ts"
+  },
+  "files": ["src", "README.md", "LICENSE"],
+  "engines": {
+    "bun": ">=1.3.0"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "libsodium-wrappers": "0.8.4",
+    "viem": "2.58.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "@types/libsodium-wrappers": "^0.8.2",
+    "typescript": "^7.0.2"
+  }
+}

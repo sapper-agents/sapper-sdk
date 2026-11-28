@@ -1,0 +1,58 @@
+{
+  "name": "@sapper-agents/snap",
+  "version": "0.1.0",
+  "description": "See in MetaMask whether a Robinhood Chain contract is watched by Sapper and what its bounty pot holds.",
+  "homepage": "https://sapperagents.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "metamask-snap"
+  },
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-sdk/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "metamask",
+    "snap",
+    "transaction-insight",
+    "robinhood-chain",
+    "sapper"
+  ],
+  "main": "./dist/bundle.js",
+  "files": [
+    "dist/bundle.js",
+    "images/",
+    "src/",
+    "snap.manifest.json",
+    "README.md"
+  ],
+  "scripts": {
+    "prebuild": "node scripts/sync-deployment.mjs",
+    "build": "mm-snap build",
+    "serve": "mm-snap serve",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest",
+    "test:elysium": "node scripts/test-elysium.mjs",
+    "screenshots": "npm run build && SNAP_UI_DIR=/tmp/sapper-snap-ui NODE_OPTIONS=--experimental-vm-modules jest --selectProjects snap -t 'insight screens' && node scripts/screenshots.mjs /tmp/sapper-snap-ui screenshots /tmp/sapper-snap-panel.png",
+    "inspect": "bun scripts/inspect.ts",
+    "prepublishOnly": "node scripts/sync-deployment.mjs --release && mm-snap build"
+  },
+  "dependencies": {
+    "@metamask/snaps-sdk": "13.0.0"
+  },
+  "devDependencies": {
+    "@metamask/snaps-cli": "8.4.1",
+    "@metamask/snaps-jest": "10.2.3",
+    "@types/jest": "30.0.0",
+    "jest": "30.5.2",
+    "playwright-core": "1.65.1",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3",
+    "viem": "2.58.4"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules
+dist/
+*.tsbuildinfo
+.venv/
+__pycache__/
+*.egg-info/
+build/
+.pytest_cache/
+*.tgz

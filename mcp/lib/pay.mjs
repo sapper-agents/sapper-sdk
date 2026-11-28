@@ -1,0 +1,92 @@
+import { getAddress, toHex } from "viem";
+
+export const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+export const X402_PERMIT2_PROXY = "0x402085c248EeA27D92E8b30b2C58ed07f9E20001";
+const BASE = "eip155:8453";
+
+const eip3009Types = {
+  TransferWithAuthorization: [
+    { name: "from", type: "address" },
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" },
+    { name: "validBefore", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+  ],
+};
+
+const permit2Types = {
+  PermitWitnessTransferFrom: [
+    { name: "permitted", type: "TokenPermissions" },
+    { name: "spender", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "witness", type: "Witness" },
+  ],
+  TokenPermissions: [
+    { name: "token", type: "address" },
+    { name: "amount", type: "uint256" },
+  ],
+  Witness: [
+    { name: "to", type: "address" },
+    { name: "validAfter", type: "uint256" },
+  ],
+};
+
+// The lanes this helper can pay with a local EVM key, named for --lane. Solana lanes need a Solana wallet.
+export function kindOf(lane) {
+  if (lane.scheme !== "exact" || !lane.network.startsWith("eip155:")) return null;
+  if (lane.extra?.assetTransferMethod === "permit2") return lane.extra.quote ? "sapr" : "elysium";
+  return lane.network === BASE ? "base" : "home";
+}
+
+export const chainIdOf = (lane) => Number(lane.network.split(":")[1]);
+
+// The first lane of the offer this helper can sign, in the offer's order, or the one --lane names.
+export function pickLane(offer, wanted) {
+  const signable = offer.accepts.filter((l) => kindOf(l));
+  const lane = wanted ? signable.find((l) => kindOf(l) === wanted) : signable[0];
+  if (lane) return lane;
+  const have = signable.map(kindOf).join(", ") || "none";
+  throw new Error(wanted ? `Sapper does not offer the ${wanted} lane right now. Lanes this helper can pay: ${have}.` : "Sapper offered no lane this helper can pay with an EVM key.");
+}
+
+// A v2 PaymentPayload for one lane: an EIP-3009 authorization, or a Permit2 witness transfer to the x402 proxy.
+export async function signPayment(account, lane, now = Math.floor(Date.now() / 1000)) {
+  const chainId = chainIdOf(lane);
+  const accepted = { ...lane };
+  if (kindOf(lane) === "base" || kindOf(lane) === "home") {
+    const authorization = { from: account.address, to: getAddress(lane.payTo), value: lane.amount, validAfter: String(now - 60), validBefore: String(now + (lane.maxTimeoutSeconds ?? 600)), nonce: toHex(crypto.getRandomValues(new Uint8Array(32))) };
+    const signature = await account.signTypedData({
+      domain: { name: lane.extra?.name, version: lane.extra?.version, chainId, verifyingContract: getAddress(lane.asset) },
+      types: eip3009Types,
+      primaryType: "TransferWithAuthorization",
+      message: { ...authorization, value: BigInt(authorization.value), validAfter: BigInt(authorization.validAfter), validBefore: BigInt(authorization.validBefore) },
+    });
+    return { payment: { x402Version: 2, resource: { url: "mcp://tool/sapper_scan" }, accepted, payload: { signature, authorization } }, nonce: authorization.nonce };
+  }
+  const nonce = BigInt(toHex(crypto.getRandomValues(new Uint8Array(32)))).toString();
+  const permit2Authorization = {
+    from: account.address,
+    permitted: { token: getAddress(lane.asset), amount: lane.amount },
+    spender: X402_PERMIT2_PROXY,
+    nonce,
+    deadline: String(now + (lane.maxTimeoutSeconds ?? 300)),
+    witness: { to: getAddress(lane.payTo), validAfter: String(now - 600) },
+  };
+  const signature = await account.signTypedData({
+    domain: { name: "Permit2", chainId, verifyingContract: PERMIT2 },
+    types: permit2Types,
+    primaryType: "PermitWitnessTransferFrom",
+    message: {
+      permitted: { token: permit2Authorization.permitted.token, amount: BigInt(lane.amount) },
+      spender: X402_PERMIT2_PROXY,
+      nonce: BigInt(nonce),
+      deadline: BigInt(permit2Authorization.deadline),
+      witness: { to: permit2Authorization.witness.to, validAfter: BigInt(permit2Authorization.witness.validAfter) },
+    },
+  });
+  return { payment: { x402Version: 2, resource: { url: "mcp://tool/sapper_scan" }, accepted, payload: { signature, permit2Authorization } }, nonce: toHex(BigInt(nonce), { size: 32 }) };
+}
+
+export { eip3009Types, permit2Types };

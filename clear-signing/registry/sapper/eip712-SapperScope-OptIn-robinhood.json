@@ -1,0 +1,32 @@
+{
+  "$schema": "../../specs/erc7730-v2.schema.json",
+  "context": {
+    "$id": "SapperScope opt-in",
+    "eip712": {
+      "domain": { "name": "SapperScope", "version": "1" },
+      "deployments": [{ "chainId": 4663, "address": "0xf026480a540d7cB05Dad60f6d6b9925c37fa0023" }]
+    }
+  },
+  "metadata": {
+    "owner": "Sapper",
+    "contractName": "Sapper Scope",
+    "info": { "url": "https://sapperagents.com", "deploymentDate": "2026-11-19T00:36:47Z" }
+  },
+  "display": {
+    "formats": {
+      "OptIn(address target,uint64 chainId,bytes32 invariantsRoot,address disclosureAddr,address client,uint256 nonce)": {
+        "$id": "OptIn",
+        "intent": "Allow contract registration",
+        "interpolatedIntent": "Let {client} register {target}",
+        "fields": [
+          { "path": "target", "label": "Contract", "format": "addressName", "params": { "types": ["contract"] } },
+          { "path": "chainId", "label": "Network", "format": "chainId" },
+          { "path": "client", "label": "Registering account", "format": "addressName", "params": { "types": ["eoa", "contract"] } },
+          { "path": "disclosureAddr", "label": "Disclosure address", "format": "addressName", "params": { "types": ["eoa"] } },
+          { "path": "invariantsRoot", "label": "Rules fingerprint", "format": "raw", "visible": "optional" },
+          { "path": "nonce", "label": "Nonce", "format": "raw", "visible": "never" }
+        ]
+      }
+    }
+  }
+}

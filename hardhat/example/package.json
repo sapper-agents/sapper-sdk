@@ -1,0 +1,9 @@
+{
+  "name": "rewards-contracts",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@sapper-agents/hardhat-sapper": "file:..",
+    "hardhat": "^3.23.0"
+  }
+}

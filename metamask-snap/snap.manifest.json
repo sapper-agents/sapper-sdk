@@ -1,0 +1,27 @@
+{
+  "version": "0.1.0",
+  "description": "Shows whether a Robinhood Chain contract you are about to use is watched by Sapper, and what its bounty pot holds.",
+  "proposedName": "Sapper",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapper-agents/sapper-sdk.git",
+    "directory": "metamask-snap"
+  },
+  "source": {
+    "shasum": "gUGW55ClSyD2wRRD398rmLdts3rxEUMxP6aP40zGiCg=",
+    "location": {
+      "npm": {
+        "filePath": "dist/bundle.js",
+        "iconPath": "images/icon.svg",
+        "packageName": "@sapper-agents/snap",
+        "registry": "https://registry.npmjs.org/"
+      }
+    }
+  },
+  "initialPermissions": {
+    "endowment:transaction-insight": {},
+    "endowment:ethereum-provider": {}
+  },
+  "platformVersion": "13.0.0",
+  "manifestVersion": "0.1"
+}

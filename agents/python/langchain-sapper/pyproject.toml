@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-sapper"
+version = "0.1.0"
+description = "Sapper tools for LangChain: check a smart contract's public watch status before your agent touches it, and buy one-off scans of contracts it controls."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Sapper", email = "hello@sapperagents.com" }]
+requires-python = ">=3.10"
+keywords = ["langchain", "sapper", "smart-contracts", "security", "x402", "agents"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Security",
+]
+dependencies = [
+  "langchain-core>=1.0,<2",
+  "sapper-agents>=0.1.0,<0.2",
+]
+
+[project.urls]
+Homepage = "https://sapperagents.com"
+Repository = "https://github.com/sapper-agents/sapper-sdk/tree/main/agents/python/langchain-sapper"
+Issues = "https://github.com/sapper-agents/sapper-sdk/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["langchain_sapper"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
+[dependency-groups]
+test = ["langchain-tests>=1.0", "langgraph>=1.0", "pytest>=8"]

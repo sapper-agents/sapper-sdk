@@ -1,0 +1,71 @@
+import sodium from "libsodium-wrappers";
+import type { Address, Hex } from "viem";
+import type { Bundle, Prices, Rule } from "./replay";
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export type Network = {
+  chainId: number;
+  contracts: { scope: Address; pot: Address; gate: Address; checkerNet: Address; operators: Address | null; bountyToken: Address };
+  vaultKey: string;
+  open: boolean;
+  stakeToken: { address: Address; symbol: string; decimals: number };
+  minStake: string;
+  cooldownSeconds: number;
+  slashBps: number;
+  maxOpenClaims: number;
+  bonds: Record<"Critical" | "High" | "Medium" | "Low", string>;
+  // The outside Breaker's part of a bounty, in basis points of the whole bounty.
+  breakerShareBps: number;
+  prices: Prices;
+};
+
+// A contract its owner opened to outside operators, with the rules the owner declared.
+export type WatchedScope = { target: Address; chainId: number; since: number | null; rulesRoot: Hex; rules: Rule[]; watchTokens: string[] };
+
+// What a drawn Checker replays: the bundle, the rules and tokens it is measured with, and the price
+// table a dispute ballot is rated from.
+export type ReplayPackage = { bundle: Bundle; rules: Rule[]; watchTokens: string[]; prices: Prices };
+
+export const packageMessage = (findingId: string, key: string, issued: string) => `Sapper replay package\nFinding: ${findingId}\nKey: ${key}\nIssued: ${issued}`;
+export const claimMessage = (findingId: string, digest: string) => `Sapper operator claim\nFinding: ${findingId}\nBundle: ${digest}`;
+
+export async function seal(plaintext: string, publicKey: string) {
+  await sodium.ready;
+  return sodium.to_base64(sodium.crypto_box_seal(sodium.from_string(plaintext), sodium.from_base64(publicKey)));
+}
+
+export async function boxKeypair() {
+  await sodium.ready;
+  const kp = sodium.crypto_box_keypair();
+  return { publicKey: sodium.to_base64(kp.publicKey), open: (cipher: string) => sodium.to_string(sodium.crypto_box_seal_open(sodium.from_base64(cipher), kp.publicKey, kp.privateKey)) };
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch = fetch) {
+  const call = async <T>(path: string, body?: unknown): Promise<T> => {
+    const res = await fetcher(`${base.replace(/\/$/, "")}${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const text = await res.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new ApiError(res.status, `Sapper's API answered ${res.status} without JSON`);
+    }
+    if (!res.ok) throw new ApiError(res.status, (parsed as { error?: string }).error ?? `Sapper's API answered ${res.status}`);
+    return parsed as T;
+  };
+  return {
+    network: () => call<Network>("/operators"),
+    scopes: () => call<{ scopes: WatchedScope[] }>("/operators/scopes").then((r) => r.scopes),
+    file: (body: { findingId: Hex; operator: Address; sealed: string; signature: Hex }) => call<{ findingId: Hex; bundleHash: Hex }>("/operators/claims", body),
+    package: (findingId: Hex, body: { checker: Address; key: string; issued: string; signature: Hex }) => call<{ available: false } | { available: true; sealed: string }>(`/operators/rounds/${findingId}/package`, body),
+  };
+}
+
+export type Api = ReturnType<typeof sapperApi>;

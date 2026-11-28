@@ -1,0 +1,55 @@
+import json
+
+from eth_account import Account
+from fake_api import FakeApi
+from langchain_core.messages import AIMessage
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
+
+from langchain_sapper import SapperClient, SapperToolkit, signer_from_account
+
+VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
+
+
+def test_toolkit_offers_the_scan_only_with_a_wallet(vectors):
+    assert [t.name for t in SapperToolkit().get_tools()] == ["sapper_check_contract", "sapper_scan_result"]
+    tools = SapperToolkit(signer=signer_from_account(Account.from_key(vectors["privateKey"]))).get_tools()
+    assert [t.name for t in tools] == ["sapper_check_contract", "sapper_scan_result", "sapper_scan_contract"]
+    assert "do not control the target" in tools[2].description
+    schema = tools[2].tool_call_schema.model_json_schema()
+    assert schema["required"] == ["contract"] and "rules" in schema["properties"] and "scan_time" in schema["properties"]
+
+
+def test_tool_calls_run_through_langgraph_and_keep_finding_detail_out(vectors):
+    owner = Account.from_key(vectors["privateKey"])
+    api = FakeApi(controllers={VAULT: owner.address}, watched=["0x00000000000000000000000000000000000000aa"])
+    client = SapperClient(api_url="https://api.test", http=api.client())
+    graph = StateGraph(MessagesState)
+    graph.add_node("tools", ToolNode(SapperToolkit(client=client, signer=signer_from_account(owner)).get_tools()))
+    graph.add_edge(START, "tools")
+    graph.add_edge("tools", END)
+    runner = graph.compile()
+
+    def call(name, args, i):
+        out = runner.invoke({"messages": [AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call_{i}", "type": "tool_call"}])]})
+        return out["messages"][-1].content
+
+    watched = json.loads(call("sapper_check_contract", {"contract": "0x00000000000000000000000000000000000000aa"}, 1))
+    assert watched["watched"] is True and "Bounty pot" in watched["summary"]
+
+    started = json.loads(call("sapper_scan_contract", {"contract": VAULT}, 2))
+    assert started["paid"] == "25 USDG on Robinhood Chain"
+
+    api.confirm(started["order"], "Critical")
+    done = call("sapper_scan_result", {"order": started["order"]}, 3)
+    assert json.loads(done)["found"] is True and json.loads(done)["severity"] == "Critical"
+    assert "owner check" not in done
+    assert SapperClient(api_url="https://api.test", http=api.client()).open_report(started["order"], signer_from_account(owner))["severity"] == "Critical"
+
+
+def test_a_contract_the_wallet_does_not_control_is_refused_in_plain_words(vectors):
+    owner = Account.from_key(vectors["privateKey"])
+    client = SapperClient(api_url="https://api.test", http=FakeApi(controllers={}).client())
+    scan = SapperToolkit(client=client, signer=signer_from_account(owner)).get_tools()[2]
+    out = scan.invoke({"contract": VAULT})
+    assert out.startswith("Sapper: ") and "Nothing was charged" in out

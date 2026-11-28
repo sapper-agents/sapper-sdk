@@ -1,0 +1,51 @@
+// Runs an outside Breaker and an outside Checker against a local Sapper stack, from claim to payout.
+// Start the stack first (see the README), then: bun example/local-demo.ts <watched contract>
+// The keys are anvil's published development keys 12 and 13, which the local stack registers and funds.
+import { createPublicClient, encodeFunctionData, formatUnits, http, parseAbi, parseEther, type Address } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { breaker, checker, sapperApi, type Bundle } from "../src";
+
+const BREAKER_KEY = "0xa267530f49f8280200edf313ee7af6b827f2a8bce2897751d06a843f644967b1";
+const CHECKER_KEY = "0x47c99abed3324a2707c28affff1267e45918ec8c3f20b8aa892e8b065d2942dd";
+const rpc = process.env.RPC_URL ?? "http://127.0.0.1:8545";
+const api = sapperApi(process.env.SAPPER_API ?? "http://127.0.0.1:8787");
+const target = (process.argv[2] ?? "").toLowerCase() as Address;
+if (!/^0x[0-9a-f]{40}$/.test(target)) throw new Error("usage: bun example/local-demo.ts <watched contract>");
+
+const net = await api.network();
+const listed = (await api.scopes()).find((s) => s.target === target);
+if (!listed) throw new Error(`${target} is not open to the operator network`);
+console.log(`${target} is open to the operator network with ${listed.rules.length} declared rule${listed.rules.length === 1 ? "" : "s"}`);
+
+const runner = await checker({ rpc, key: CHECKER_KEY, api, log: (line) => console.log(`[checker] ${line}`) });
+const stop = new AbortController();
+void runner.run(stop.signal);
+
+const op = await breaker({ rpc, key: BREAKER_KEY, api, log: (line) => console.log(`[breaker] ${line}`) });
+const attacker = privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
+const forkBlock = Number(await createPublicClient({ transport: http(rpc) }).getBlockNumber());
+const withdraw = encodeFunctionData({ abi: parseAbi(["function withdraw(address to, uint256 amount)"]), args: [attacker, parseEther("12")] });
+const bundle: Bundle = { version: 1, chainId: net.chainId, target, forkBlock, attacker, calls: [{ to: target, data: withdraw, value: "0" }], claim: { kind: "balance", token: "eth" } };
+
+const check = await op.preflight(bundle, listed.rules, listed.watchTokens);
+console.log(`[breaker] preflight: ${check.reason}; rated ${check.severity} on a gain of $${check.gainUsd}`);
+if (!check.confirmed) throw new Error("the bundle does not reproduce");
+const { findingId } = await op.claim(bundle, { title: "Withdraw lost its owner check", summary: "After the latest upgrade any account can withdraw the vault's assets.", severity: check.severity });
+
+let last = "";
+for (;;) {
+  const t = await op.track(findingId);
+  if (t.status !== last) console.log(`[breaker] ${findingId.slice(0, 10)} is ${t.status}${t.severity ? ` (${t.severity})` : ""}`);
+  last = t.status;
+  if (["settled", "rejected", "expired"].includes(t.status)) break;
+  await Bun.sleep(3000);
+}
+stop.abort();
+
+const paid = await op.withdraw();
+const usd = (v: bigint) => formatUnits(v, 6);
+console.log(`[breaker] paid ${usd(paid.paid)} of the bounty token, bond of ${formatUnits(paid.bondReturned, net.stakeToken.decimals)} ${net.stakeToken.symbol} returned`);
+console.log(`[checker] paid ${usd(await runner.collect())} of the bounty token for the replay`);
+const record = await op.record();
+console.log(`[breaker] record: ${record.claims} claimed, ${record.settled} paid, ${record.slashes} slashed`);
+process.exit(0);

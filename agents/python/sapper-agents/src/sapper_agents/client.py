@@ -1,0 +1,497 @@
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Literal, Protocol, Union
+
+import httpx
+from eth_account import Account
+from eth_account.messages import encode_defunct, encode_typed_data
+from eth_utils import keccak, to_checksum_address
+from nacl.exceptions import CryptoError
+from nacl.public import PrivateKey, SealedBox
+
+from .pay import LANE_KINDS, chain_id_of, cost_of, kind_of, lane_text, payment_headers, payment_typed_data, pick_lane, read_offer
+
+DEFAULT_API_URL = "https://api.sapperagents.com"
+#: $25 in micro-dollars, the one-off scan price. A lane that costs more is refused before anything is signed.
+DEFAULT_MAX_PRICE = 25_000_000
+# Public endpoints for the one approval a Permit2 lane may need first. Other chains need `rpc_urls`.
+PUBLIC_RPC = {99901: "https://rpc.elysium.kinetiq.xyz"}
+_KNOWN = {8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain"}
+# Must match the message the Sapper console and @sapper-agents/client sign: a different message derives a different key.
+DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the key that opens your private Sapper findings. It does not authorize any transaction."
+
+Severity = Literal["Critical", "High", "Medium", "Low"]
+
+_ADDRESS = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_ORDER = re.compile(r"^[0-9a-fA-F-]{36}$")
+
+STAGES = {
+    "paid": "Payment settled, waiting for a scanner",
+    "queued": "Waiting for a scanner",
+    "running": "Scanning on a private fork",
+    "replaying": "Replaying a candidate finding independently",
+    "finding": "Finding confirmed by an independent replay. Report sealed to the buyer's key",
+    "advisory": "Advisory finding: it runs through HyperCore, which a fork cannot reproduce, so no replay confirmed it. Report sealed to the buyer's key",
+    "clear": "No finding in this scan",
+    "ended": "Scan ended without a finding",
+}
+
+
+class SapperError(Exception):
+    """A refusal or failure an agent can act on. `code` is stable; the message is written for people and models.
+
+    With `approval_needed`, `approve` is the transaction to send before paying again: chainId, to, data.
+    """
+
+    def __init__(self, code: str, message: str, status: int | None = None, approve: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.approve = approve
+
+
+class Signer(Protocol):
+    """The wallet that pays for a scan, proves control of the target and opens the report.
+
+    A signer may also have `send_transaction(tx) -> hash`, which sends one transaction and returns once it is mined. It
+    is used only for a Permit2 approval, and only when `scan(..., approve=True)`.
+    """
+
+    address: str
+
+    def sign_message(self, message: str) -> str: ...
+
+    def sign_typed_data(self, domain: dict[str, Any], types: dict[str, Any], primary_type: str, message: dict[str, Any]) -> str: ...
+
+
+def _hex(signature: bytes) -> str:
+    return "0x" + bytes(signature).hex()
+
+
+class AccountSigner:
+    """Wraps an eth-account `LocalAccount`, for example `Account.from_key(key)`.
+
+    With an RPC endpoint for the payment's chain (Elysium's public one is built in) it also sends the Permit2 approval a
+    payment on Elysium needs once.
+    """
+
+    def __init__(self, account: Any, rpc_urls: dict[int, str] | None = None, http: httpx.Client | None = None):
+        self._account = account
+        self.address = to_checksum_address(account.address)
+        self._rpcs = {**PUBLIC_RPC, **(rpc_urls or {})}
+        self._http = http or httpx.Client(timeout=30.0)
+
+    def sign_message(self, message: str) -> str:
+        return _hex(self._account.sign_message(encode_defunct(text=message)).signature)
+
+    def sign_typed_data(self, domain: dict[str, Any], types: dict[str, Any], primary_type: str, message: dict[str, Any]) -> str:
+        full = {"types": {"EIP712Domain": _domain_types(domain), **types}, "primaryType": primary_type, "domain": domain, "message": message}
+        return _hex(self._account.sign_typed_data(full_message=full).signature)
+
+    def _rpc(self, url: str, method: str, params: list[Any]) -> Any:
+        res = self._http.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).json()
+        if "error" in res:
+            raise SapperError("request_failed", f"{method} failed: {res['error'].get('message', res['error'])}")
+        return res["result"]
+
+    def send_transaction(self, tx: dict[str, Any]) -> str:
+        url = self._rpcs.get(tx["chainId"])
+        if not url:
+            raise SapperError("approval_needed", f"Give AccountSigner an RPC endpoint for chain {tx['chainId']} (rpc_urls) to send the Permit2 approval. Nothing was charged.")
+        call = {"from": self.address, "to": to_checksum_address(tx["to"]), "data": tx["data"]}
+        gas_price = int(self._rpc(url, "eth_gasPrice", []), 16)
+        signed = self._account.sign_transaction({
+            "chainId": tx["chainId"],
+            "nonce": int(self._rpc(url, "eth_getTransactionCount", [self.address, "pending"]), 16),
+            "to": call["to"],
+            "data": tx["data"],
+            "value": 0,
+            "gas": int(self._rpc(url, "eth_estimateGas", [call]), 16) * 6 // 5,
+            "maxFeePerGas": gas_price * 2,
+            "maxPriorityFeePerGas": min(gas_price, int(self._rpc(url, "eth_maxPriorityFeePerGas", []), 16)),
+        })
+        raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
+        tx_hash = self._rpc(url, "eth_sendRawTransaction", [_hex(raw)])
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            receipt = self._rpc(url, "eth_getTransactionReceipt", [tx_hash])
+            if receipt:
+                if int(receipt["status"], 16) != 1:
+                    raise SapperError("payment_refused", f"The Permit2 approval {tx_hash} reverted. Nothing was charged.")
+                return tx_hash
+            time.sleep(0.5)
+        raise SapperError("unavailable", f"The Permit2 approval {tx_hash} was not mined within two minutes. Nothing was charged.")
+
+
+def _domain_types(domain: dict[str, Any]) -> list[dict[str, str]]:
+    order = [("name", "string"), ("version", "string"), ("chainId", "uint256"), ("verifyingContract", "address")]
+    return [{"name": k, "type": t} for k, t in order if k in domain]
+
+
+def signer_from_account(account: Any, rpc_urls: dict[int, str] | None = None) -> AccountSigner:
+    return AccountSigner(account, rpc_urls)
+
+
+def signer_from_env(name: str = "SAPPER_PRIVATE_KEY") -> AccountSigner | None:
+    """The key in `name`, with `SAPPER_RPC_URL` (for chain `SAPPER_RPC_CHAIN_ID`, default Elysium) for the approval."""
+    key = os.environ.get(name)
+    rpc = os.environ.get("SAPPER_RPC_URL")
+    return AccountSigner(Account.from_key(key), {int(os.environ.get("SAPPER_RPC_CHAIN_ID", "99901")): rpc} if rpc else None) if key else None
+
+
+@dataclass(frozen=True)
+class DisclosureKey:
+    public_key: str
+    private_key: PrivateKey = field(repr=False)
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _unb64url(data: str) -> bytes:
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def keypair_from_signature(signature: str) -> DisclosureKey:
+    """Same derivation as the Sapper console: libsodium's seed keypair from keccak256 of the signature bytes."""
+    private = PrivateKey.from_seed(keccak(hexstr=signature))
+    return DisclosureKey(public_key=_b64url(bytes(private.public_key)), private_key=private)
+
+
+def open_sealed(ciphertext: str, key: DisclosureKey) -> str:
+    try:
+        return SealedBox(key.private_key).decrypt(_unb64url(ciphertext)).decode()
+    except CryptoError as err:
+        raise SapperError("wrong_key", "This key does not open the report.") from err
+
+
+def dollars(micro: int) -> str:
+    """Micro-dollars as '$25' or '$24.999999'."""
+    whole, rest = divmod(micro, 1_000_000)
+    frac = str(rest).rjust(6, "0").rstrip("0")
+    return f"${whole:,}{f'.{frac}' if frac else ''}"
+
+
+def _address(value: str) -> str:
+    if not isinstance(value, str) or not _ADDRESS.match(value):
+        raise SapperError("invalid_address", f'"{value}" is not a contract address.')
+    return value.lower()
+
+
+@dataclass
+class ContractStatus:
+    address: str
+    chain_id: int
+    chain: str
+    state: Literal["watched", "paused", "not-watched"]
+    watched: bool
+    watched_since: int | None
+    pot: dict[str, Any] | None
+    findings: dict[str, int]
+    last_scan_at: str | None
+    scanning: bool
+
+
+@dataclass
+class PaymentLane:
+    """One way to pay that a local EVM wallet can sign, as Sapper offers it now. `cost` is in micro-dollars."""
+
+    kind: str
+    network: str
+    chain_id: int
+    label: str
+    cost: int
+    lane: dict[str, Any] = field(repr=False)
+
+
+@dataclass
+class ScanQuote:
+    #: One-off scans cover contracts on this chain.
+    chain_id: int
+    chain: str
+    #: The first lane's price in micro-dollars, and its label, for example "25 USDC on Elysium".
+    price: int
+    price_label: str
+    lanes: list[PaymentLane]
+    offer: dict[str, Any] = field(repr=False)
+
+
+@dataclass
+class ScanOrder:
+    order: str
+    status: str
+    target: str
+    chain_id: int
+    paid: str
+    payment_tx: str | None
+    fork_block: int | None
+
+
+@dataclass
+class ScanResult:
+    order: str
+    status: str
+    stage: str
+    done: bool
+    #: True once a finding is confirmed by an independent replay or reported as an advisory, False when the scan ended without one, None while it runs.
+    found: bool | None
+    #: The finding runs through HyperCore, which a fork cannot reproduce, so no replay confirmed it.
+    advisory: bool
+    severity: Severity | None
+    report_ready: bool
+    target: str
+    payment_tx: str | None
+    fork_block: int | None
+    finished_at: str | None
+    sealed_to: str | None
+
+
+class SapperClient:
+    """Sapper's public API: watch status of any contract, and one-off scans of contracts you control, paid over x402."""
+
+    def __init__(
+        self,
+        api_url: str = DEFAULT_API_URL,
+        chain_id: int | None = None,
+        max_price: int = DEFAULT_MAX_PRICE,
+        lane: str | None = None,
+        http: httpx.Client | None = None,
+        timeout: float = 30.0,
+    ):
+        """`chain_id` is the chain `status` checks by default (the chain Sapper settles on, read from the API, when
+        unset). `max_price` caps one scan in micro-dollars whatever the lane. `lane` is base, elysium, sapr or home;
+        unset, the first lane in Sapper's offer the wallet can sign."""
+        if lane and lane not in LANE_KINDS:
+            raise SapperError("no_lane", f"lane must be one of {', '.join(LANE_KINDS)}, got {lane}.")
+        self.api_url = api_url.rstrip("/")
+        self.chain_id = chain_id
+        self.max_price = max_price
+        self.lane = lane
+        self._http = http or httpx.Client(timeout=timeout)
+        self._keys: dict[str, DisclosureKey] = {}
+        self._home: dict[str, Any] | None = None
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> tuple[int, Any, httpx.Headers]:
+        try:
+            res = self._http.request(method, f"{self.api_url}{path}", **kwargs)
+        except httpx.HTTPError as err:
+            raise SapperError("unavailable", f"Sapper could not be reached at {self.api_url}: {err}") from err
+        try:
+            return res.status_code, res.json() if res.content else None, res.headers
+        except ValueError as err:
+            raise SapperError("request_failed", f"Sapper answered {res.status_code} with a body that is not JSON.", res.status_code) from err
+
+    def home(self) -> dict[str, Any]:
+        """The chain Sapper settles on and the chains it watches, read once: {chain_id, chain, chains}."""
+        if self._home is None:
+            code, body, _ = self._request("GET", "/chains")
+            if code != 200 or not isinstance((body or {}).get("settlement"), int):
+                raise SapperError("unavailable", (body or {}).get("error", f"Sapper's chain list failed with HTTP {code}."), code)
+            chains = [{"id": c["id"], "name": c["name"]} for c in body.get("chains") or []]
+            settlement = body["settlement"]
+            name = next((c["name"] for c in chains if c["id"] == settlement), _KNOWN.get(settlement, f"Chain {settlement}"))
+            self._home = {"chain_id": settlement, "chain": name, "chains": chains}
+        return self._home
+
+    def _chain_name(self) -> Callable[[int], str]:
+        names = {**_KNOWN, **{c["id"]: c["name"] for c in self.home()["chains"]}}
+        return lambda chain_id: names.get(chain_id, f"chain {chain_id}")
+
+    def status(self, contract: str, chain_id: int | None = None) -> ContractStatus:
+        """Public watch status of any contract. Free, and needs no wallet."""
+        target = _address(contract)
+        chain = chain_id or self.chain_id or self.home()["chain_id"]
+        code, body, _ = self._request("GET", f"/contracts/{chain}/{target}")
+        if code != 200:
+            raise SapperError("not_found" if code == 404 else "request_failed", (body or {}).get("error", f"Status lookup failed with HTTP {code}."), code)
+        return ContractStatus(
+            address=body["address"], chain_id=body["chainId"], chain=body["chain"], state=body["state"], watched=body["watched"],
+            watched_since=body["watchedSince"], pot=body["pot"], findings=body["findings"], last_scan_at=body["lastScanAt"], scanning=body["scanning"],
+        )
+
+    def quote(self) -> ScanQuote:
+        """What a one-off scan costs now, on each lane a local EVM wallet can pay, in Sapper's order."""
+        code, body, _ = self._request("GET", "/scan/quote")
+        if code == 503:
+            raise SapperError("unavailable", (body or {}).get("error", "One-off scans are not available right now."), code)
+        if code != 200:
+            raise SapperError("request_failed", (body or {}).get("error", f"Quote failed with HTTP {code}."), code)
+        return self._priced(body.get("paymentRequired") or read_offer(None, body))
+
+    def _priced(self, offer: dict[str, Any]) -> ScanQuote:
+        home, name = self.home(), self._chain_name()
+        lanes = [PaymentLane(kind=kind_of(l) or "", network=l["network"], chain_id=chain_id_of(l), label=lane_text(l, name), cost=cost_of(l), lane=l) for l in offer.get("accepts") or [] if kind_of(l)]
+        if not lanes:
+            solana = " (a Solana wallet pays with a stock x402 client)" if offer.get("accepts") else ""
+            raise SapperError("no_lane", f"Sapper offers no lane a local EVM wallet can pay right now{solana}. Nothing was signed.")
+        return ScanQuote(chain_id=home["chain_id"], chain=home["chain"], price=lanes[0].cost, price_label=lanes[0].label, lanes=lanes, offer=offer)
+
+    def _pick(self, quote: ScanQuote, wanted: str | None) -> PaymentLane:
+        try:
+            lane = pick_lane(quote.offer, wanted)
+        except ValueError as err:
+            raise SapperError("no_lane", f"{err} Nothing was signed.") from err
+        picked = next(l for l in quote.lanes if l.lane is lane)
+        if picked.cost > self.max_price:
+            raise SapperError("price_too_high", f"A scan costs {dollars(picked.cost)} ({picked.label}), above this client's limit of {dollars(self.max_price)}. Nothing was signed.")
+        return picked
+
+    def disclosure_key(self, signer: Signer) -> DisclosureKey:
+        """The key reports are sealed to. The wallet signs twice: one whose signatures change could never reopen its report."""
+        cached = self._keys.get(signer.address.lower())
+        if cached:
+            return cached
+        first, second = signer.sign_message(DISCLOSURE_MESSAGE), signer.sign_message(DISCLOSURE_MESSAGE)
+        if first.lower() != second.lower():
+            raise SapperError("unstable_signature", "This wallet signs the same message differently each time, so it cannot hold a report key. Pass disclosure_key to scan() and keep the matching private key yourself.")
+        key = self._keys[signer.address.lower()] = keypair_from_signature(first)
+        return key
+
+    def _pay(self, signer: Signer, lane: PaymentLane, resource: dict[str, Any] | None) -> dict[str, str]:
+        # The EIP-3009 lanes take v, r, s and the Permit2 lanes have only been run with key-held accounts, so a smart
+        # account is caught here, not on chain.
+        domain, types, primary, message, payload = payment_typed_data(signer.address, lane.lane)
+        signature = signer.sign_typed_data(domain, types, primary, message)
+        full = {"types": {"EIP712Domain": _domain_types(domain), **types}, "primaryType": primary, "domain": domain, "message": message}
+        try:
+            recovered = Account.recover_message(encode_typed_data(full_message=full), signature=signature)
+        except Exception:
+            recovered = None
+        if not recovered or recovered.lower() != signer.address.lower():
+            raise SapperError("unsupported_wallet", f"This wallet signs as a smart account. Paying {lane.label} needs a key-held account (EOA). Nothing was sent.")
+        return payment_headers(lane.lane, resource, {"signature": signature, **payload})
+
+    def scan(
+        self,
+        contract: str,
+        signer: Signer,
+        rules: list[dict[str, Any]] | None = None,
+        watch_tokens: list[str] | None = None,
+        disclosure_key: str | None = None,
+        lane: str | None = None,
+        pay: Literal["x402", "scan-time"] = "x402",
+        approve: bool = False,
+    ) -> ScanOrder:
+        """Buys a one-off scan of a contract the signer controls (owner, admin or default admin).
+
+        Paid on a lane of Sapper's x402 offer (`lane`, or the client's, or the first the wallet can sign), or with the
+        wallet's scan time (`pay="scan-time"`). With `approve=True` the signer sends the one Permit2 approval a lane may
+        need, then pays. Refuses before signing anything if Sapper already watches the contract or the lane costs more
+        than `max_price`.
+        """
+        target = _address(contract)
+        home = self.home()
+        quote = None if pay == "scan-time" else self.quote()
+        picked = self._pick(quote, lane or self.lane) if quote else None
+        if self.status(target, home["chain_id"]).watched:
+            raise SapperError("already_watched", f"Sapper already watches {target} and scans every change, so a one-off scan is not needed. Nothing was charged.")
+
+        sealed_to = disclosure_key or self.disclosure_key(signer).public_key
+        code, issued, _ = self._request("GET", "/scan/challenge", params={"target": target, "chain": home["chain_id"]})
+        if code != 200:
+            raise SapperError("unavailable" if code == 503 else "request_failed", (issued or {}).get("error", f"Sapper did not issue a challenge (HTTP {code})."), code)
+        body = {"target": target, "rules": rules or [], "watchTokens": watch_tokens or [], "disclosureKey": sealed_to, "controller": signer.address, "controlSignature": signer.sign_message(issued["message"]), "challenge": issued["challenge"]}
+
+        if not picked:
+            code, res, _ = self._request("POST", "/scan", json=body, headers={"sapper-payment": "scan-time"})
+            if code == 402:
+                raise SapperError("no_scan_time", (res or {}).get("error", "Not enough scan time for a one-off scan."), code)
+            return self._started(code, res, target, home["chain_id"], "one scan of scan time")
+
+        offer = quote.offer
+        headers = self._pay(signer, picked, offer.get("resource"))
+        approved = refreshed = False
+        while True:
+            code, res, res_headers = self._request("POST", "/scan", json=body, headers=headers)
+            if code == 412 and (res or {}).get("approve"):
+                tx = {"chainId": picked.chain_id, "to": to_checksum_address(res["approve"]["to"]), "data": res["approve"]["data"]}
+                send = getattr(signer, "send_transaction", None)
+                if not approve or not send or approved:
+                    said = str(res.get("error") or "This lane needs a Permit2 approval first.")
+                    charged = "" if "Nothing was charged" in said else " Nothing was charged."
+                    how = " Or scan again with approve=True to send it from this wallet." if send and not approved else ""
+                    raise SapperError("approval_needed", f"{said}{charged} Send one transaction on {self._chain_name()(tx['chainId'])} from {signer.address} to {tx['to']} with data {tx['data']}, which lets Permit2 move the exact payment, then scan again.{how}", 412, tx)
+                send(tx)
+                approved = True
+                continue
+            # A $SAPR quote can expire between the offer and the payment: the door answers with a fresh offer.
+            fresh = res_headers.get("payment-required")
+            if code == 402 and fresh and not refreshed:
+                refreshed = True
+                repriced = self._priced(read_offer(fresh, res))
+                offer = repriced.offer
+                picked = self._pick(repriced, picked.kind)
+                headers = self._pay(signer, picked, offer.get("resource"))
+                continue
+            return self._started(code, res, target, home["chain_id"], picked.label)
+
+    def _started(self, code: int, res: Any, target: str, chain_id: int, paid: str) -> ScanOrder:
+        if code == 202:
+            result = self.scan_result(res["order"])
+            return ScanOrder(order=res["order"], status=res["status"], target=target, chain_id=chain_id, paid=paid, payment_tx=result.payment_tx, fork_block=res.get("forkBlock"))
+        reason = (res or {}).get("error", f"HTTP {code}")
+        if code == 403 or (code == 400 and "control" in reason.lower()):
+            raise SapperError("not_controller", f"{reason} Only the contract's owner, admin or default admin can buy a scan of it. Nothing was charged.", code)
+        if code == 402:
+            raise SapperError("payment_refused", f"Sapper refused the payment: {reason}", code)
+        if code == 409:
+            raise SapperError("already_watched" if "registered" in reason else "already_used", reason, code)
+        if code in (502, 503):
+            raise SapperError("unavailable", reason, code)
+        raise SapperError("request_failed", f"The scan could not start: {reason}", code)
+
+    def _order(self, order: str) -> dict[str, Any]:
+        if not _ORDER.match(order or ""):
+            raise SapperError("not_found", f'"{order}" is not a scan order id.')
+        code, body, _ = self._request("GET", f"/scan/{order.lower()}")
+        if code == 404:
+            raise SapperError("not_found", f"No scan order {order}.", code)
+        if code != 200:
+            raise SapperError("request_failed", (body or {}).get("error", f"Scan lookup failed with HTTP {code}."), code)
+        return body
+
+    def scan_result(self, order: str) -> ScanResult:
+        """Progress of a one-off scan; once done, whether a finding was confirmed and its severity. No finding detail."""
+        body = self._order(order)
+        scan = body.get("scan") or {}
+        status = "running" if body["status"] == "queued" and scan.get("status") == "running" else body["status"]
+        found = status in ("finding", "advisory")
+        done = found or status in ("clear", "ended")
+        return ScanResult(
+            order=body["order"], status=status, stage=STAGES.get(status, status), done=done,
+            found=True if found else (False if done else None), advisory=status == "advisory",
+            severity=(body.get("finding") or {}).get("severity") if found else None,
+            report_ready=bool(body.get("disclosure")), target=body["target"], payment_tx=body.get("paymentTx"),
+            fork_block=scan.get("forkBlock"), finished_at=scan.get("finishedAt"), sealed_to=body.get("sealedTo"),
+        )
+
+    def wait_for_result(self, order: str, timeout: float = 1200, interval: float = 5, on_update: Callable[[ScanResult], None] | None = None) -> ScanResult:
+        """Polls until the scan is done. Scans usually finish within minutes."""
+        deadline = time.monotonic() + timeout
+        last = None
+        while True:
+            r = self.scan_result(order)
+            if r.status != last and on_update:
+                on_update(r)
+            last = r.status
+            if (r.done and (r.report_ready or not r.found)) or time.monotonic() > deadline:
+                return r
+            time.sleep(interval)
+
+    def open_report(self, order: str, key: Union[Signer, DisclosureKey]) -> dict[str, Any]:
+        """Opens the sealed report on this machine. Only the wallet (or key) the scan was bought with can open it."""
+        body = self._order(order)
+        if not body.get("disclosure"):
+            pending = body["status"] in ("finding", "replaying")
+            raise SapperError("not_ready", "The report is still being sealed. Try again shortly." if pending else f"This scan has no report ({STAGES.get(body['status'], body['status'])}).")
+        own = key if isinstance(key, DisclosureKey) else self.disclosure_key(key)
+        if body.get("sealedTo") and body["sealedTo"] != own.public_key:
+            raise SapperError("wrong_key", f"This report is sealed to {body['sealedTo']}, and this key is {own.public_key}. Use the wallet the scan was bought with.")
+        return json.loads(open_sealed(body["disclosure"], own))

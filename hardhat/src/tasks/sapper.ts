@@ -1,0 +1,124 @@
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
+import { HardhatPluginError } from "hardhat/plugins";
+import type { ResolvedConfigurationVariable } from "hardhat/types/config";
+import type { HardhatRuntimeEnvironment } from "hardhat/types/hre";
+import type { Hex } from "viem";
+import { ConfigError, preflightBody, type Config } from "../action/config.js";
+import { dollarUnits, type Auth } from "../action/sapper.js";
+import { compiled } from "../artifacts.js";
+import { FAIL_ON, LANES, PAY_WITH, validateDeployment } from "../config.js";
+import { runContext } from "../context.js";
+import { preflight, type Io } from "../run.js";
+import type { SapperConfig, SapperFailOn, SapperLane, SapperPayWith } from "../types.js";
+
+const PLUGIN = "hardhat-sapper";
+export const VERSION = "0.2.0";
+
+type Args = { file?: string; failOn?: string; maxPrice?: string; apiUrl?: string; payWith?: string; lane?: string; chainId?: string; approvePermit2?: boolean; noCompile: boolean };
+type Payment = { maxPrice: string; payWith?: string; lane?: string; approve?: boolean };
+
+const fail = (message: string) => new HardhatPluginError(PLUGIN, message);
+
+// The deployment comes from --file, then the sapper section of hardhat.config, then sapper.json.
+export function deployment(root: string, config: SapperConfig, file?: string): { cfg: Config; label: string } {
+  if (!file && config.deployment) return { cfg: config.deployment as Config, label: "The sapper config" };
+  const path = file ? (isAbsolute(file) ? file : join(root, file)) : join(root, "sapper.json");
+  const label = relative(root, path) || path;
+  if (!existsSync(path)) {
+    throw fail(file ? `No file at ${label}.` : 'Describe what to deploy first: add a "sapper" section to your Hardhat config, or a sapper.json beside it. See https://sapperagents.com/docs#hardhat');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (err) {
+    throw fail(`${label} is not valid JSON: ${(err as Error).message}`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw fail(`${label} must be a JSON object.`);
+  const problems = validateDeployment(parsed as Record<string, unknown>, [], true);
+  if (problems.length) throw fail(`${label} has problems:\n${problems.map((p) => `  ${p.path.join(".") || "(root)"}: ${p.message}`).join("\n")}`);
+  return { cfg: parsed as Config, label };
+}
+
+async function secret(variable: ResolvedConfigurationVariable | undefined, fallback: string | undefined, missing: unknown[]) {
+  if (!variable) return fallback || undefined;
+  try {
+    return await variable.get();
+  } catch (err) {
+    missing.push(err);
+    return undefined;
+  }
+}
+
+// A CI token when there is one, otherwise a wallet that pays per run. The payer key is never printed:
+// a malformed one is refused before any library sees it.
+export async function authFor(config: SapperConfig, env: NodeJS.ProcessEnv, pay: Payment | string): Promise<Auth> {
+  const { maxPrice, payWith, lane, approve } = typeof pay === "string" ? { maxPrice: pay } : pay;
+  if (payWith && !PAY_WITH.includes(payWith as SapperPayWith)) throw fail(`--pay-with must be one of ${PAY_WITH.join(", ")}.`);
+  if (lane && !LANES.includes(lane as SapperLane)) throw fail(`--lane must be one of ${LANES.join(", ")}.`);
+  const missing: unknown[] = [];
+  const token = await secret(config.token, env.SAPPER_CI_TOKEN, missing);
+  if (token) {
+    if (payWith === "x402") throw fail("A CI token runs on the monthly budget or on scan time. To pay per run, use SAPPER_PAYER_KEY.");
+    return { token: token.trim(), payWith: payWith === "scan-time" ? "scan-time" : "budget" };
+  }
+  const key = await secret(config.payerKey, env.SAPPER_PAYER_KEY, missing);
+  if (key) {
+    const hex = key.trim().replace(/^(0x)?/, "0x");
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hex)) throw fail("SAPPER_PAYER_KEY is not a private key: expected 32 bytes of hex.");
+    if (payWith === "budget") throw fail("The monthly budget comes with a CI token. A payer key pays with x402 or scan-time.");
+    let price: bigint;
+    try {
+      price = dollarUnits(maxPrice);
+    } catch (err) {
+      throw fail((err as Error).message);
+    }
+    const rpc = config.rpcUrl ?? env.SAPPER_RPC_URL;
+    return {
+      paymentKey: hex as Hex,
+      payWith: payWith === "scan-time" ? "scan-time" : "x402",
+      maxPrice: price,
+      ...(lane ? { lane: lane as SapperLane } : {}),
+      ...(config.disclosureKey ? { disclosureKey: config.disclosureKey } : {}),
+      ...(approve ? { approve: rpc ? { rpc } : {} } : {}),
+    };
+  }
+  if (missing[0]) throw missing[0];
+  throw fail("Set SAPPER_CI_TOKEN to a CI token from the Sapper console, or SAPPER_PAYER_KEY to the key of a wallet that pays per run.");
+}
+
+export async function sapperTask(args: Args, hre: HardhatRuntimeEnvironment, io: Io) {
+  const config = hre.config.sapper;
+  const root = hre.config.paths.root;
+  const failOn = (args.failOn ?? config.failOn).toLowerCase() as SapperFailOn;
+  if (!FAIL_ON.includes(failOn)) throw fail(`--fail-on must be one of ${FAIL_ON.join(", ")}.`);
+  const { cfg, label } = deployment(root, config, args.file);
+  const auth = await authFor(config, process.env, {
+    maxPrice: args.maxPrice ?? config.maxPrice,
+    payWith: args.payWith ?? config.payWith,
+    lane: args.lane ?? config.lane,
+    approve: args.approvePermit2 || config.approvePermit2,
+  });
+  const chainId = args.chainId ? Number(args.chainId) : undefined;
+  if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) throw fail(`--chain-id must be a chain id such as 99901, got ${args.chainId}.`);
+
+  // Production profile by default, as Hardhat Ignition deploys: the code checked is the code you ship.
+  if (!args.noCompile) await hre.tasks.getTask("build").run({ noTests: true, defaultBuildProfile: "production" });
+
+  let body;
+  try {
+    const built = new Map(await Promise.all(cfg.contracts.map(async (c) => [c, await compiled(hre.artifacts, c)] as const)));
+    body = preflightBody(chainId ? { ...cfg, chainId } : cfg, { root, label, compiled: (c) => built.get(c)!, context: runContext(root, process.env) });
+  } catch (err) {
+    if (err instanceof ConfigError) throw fail(err.message);
+    throw err;
+  }
+
+  io.print("");
+  const outcome = await preflight(body, { apiUrl: args.apiUrl ?? config.apiUrl, auth, failOn, timeoutMinutes: config.timeoutMinutes, agent: `hardhat-sapper/${VERSION}` }, io);
+  return outcome.failed ? { success: false as const, error: outcome } : { success: true as const, value: outcome };
+}
+
+export default async function (args: Args, hre: HardhatRuntimeEnvironment) {
+  return sapperTask(args, hre, { print: (line) => console.log(line), color: process.stdout.isTTY === true && !process.env.NO_COLOR });
+}

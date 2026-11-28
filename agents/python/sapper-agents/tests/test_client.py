@@ -1,0 +1,286 @@
+import base64
+import json
+import os
+import shutil
+import subprocess
+import time
+
+import httpx
+
+import pytest
+from eth_account import Account
+from eth_account.messages import encode_defunct
+from eth_utils import to_checksum_address
+from fake_api import ASSET, FakeApi
+
+from sapper_agents import DISCLOSURE_MESSAGE, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
+
+VAULT = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+
+
+@pytest.fixture
+def owner(vectors):
+    return signer_from_account(Account.from_key(vectors["privateKey"]))
+
+
+def setup(owner, client=None, **kw):
+    api = FakeApi(**{"controllers": {VAULT: owner.address}, **kw})
+    return api, SapperClient(api_url="https://api.test", http=api.client(), **(client or {}))
+
+
+def elysium(owner, client=None, **kw):
+    return setup(owner, client, chain_id=99901, **kw)
+
+
+def posts(api):
+    return [c for c in api.calls if c["method"] == "POST"]
+
+
+def decode(header):
+    return json.loads(base64.b64decode(header))
+
+
+class Counting:
+    def __init__(self, inner):
+        self.inner, self.address, self.calls, self.sent = inner, inner.address, 0, []
+
+    def sign_message(self, m):
+        self.calls += 1
+        return self.inner.sign_message(m)
+
+    def sign_typed_data(self, *a):
+        self.calls += 1
+        return self.inner.sign_typed_data(*a)
+
+
+def test_disclosure_key_and_sealed_box_match_the_console(owner, vectors):
+    signature = owner.sign_message(DISCLOSURE_MESSAGE)
+    assert signature == vectors["signature"]
+    key = keypair_from_signature(signature)
+    assert key.public_key == vectors["publicKey"]
+    assert open_sealed(vectors["sealed"], key) == vectors["plaintext"]
+
+
+def test_status_checks_the_settlement_chain_read_from_the_api_and_refuses_bad_addresses(owner):
+    api, client = elysium(owner, watched=[VAULT])
+    s = client.status(VAULT)
+    assert [c["path"] for c in api.calls] == ["/chains", f"/contracts/99901/{VAULT.lower()}"]
+    assert s.watched and s.state == "watched" and s.chain == "Elysium" and s.findings == {"confirmed": 1, "settled": 0}
+    with pytest.raises(SapperError) as e:
+        client.status("0x1234")
+    assert e.value.code == "invalid_address"
+    assert client.status(VAULT, 4663).chain_id == 4663
+    assert len([c for c in api.calls if c["path"] == "/chains"]) == 1
+    pinned_api, pinned = setup(owner, {"chain_id": 8453}, chain_id=99901)
+    assert pinned.status(VAULT).chain_id == 8453 and [c["path"] for c in pinned_api.calls] == [f"/contracts/8453/{VAULT.lower()}"]
+
+
+def test_the_quote_names_each_lane_a_wallet_can_pay_in_sappers_order(owner):
+    _, client = setup(owner)
+    q = client.quote()
+    assert (q.chain_id, q.chain, q.price, q.price_label, [l.kind for l in q.lanes]) == (4663, "Robinhood Chain", 25_000_000, "25 USDG on Robinhood Chain", ["home"])
+    _, client = elysium(owner)
+    q = client.quote()
+    assert (q.chain_id, q.price_label) == (99901, "25 USDC on Base")
+    assert [(l.kind, l.label, l.cost) for l in q.lanes] == [
+        ("base", "25 USDC on Base", 25_000_000),
+        ("elysium", "25 USDC on Elysium", 25_000_000),
+        ("sapr", "5,000,000 $SAPR on Elysium (20 USDC of value)", 20_000_000),
+    ]
+    assert len(q.offer["accepts"]) == 4
+
+
+def test_on_robinhood_chain_a_paid_scan_signs_one_eip3009_payment_and_proves_control_by_the_challenge(owner, vectors):
+    api, client = setup(owner)
+    order = client.scan(VAULT, owner)
+    assert (order.status, order.target, order.chain_id, order.paid) == ("queued", VAULT.lower(), 4663, "25 USDG on Robinhood Chain")
+    [post] = posts(api)
+    assert "payment-signature" not in post["headers"]
+    payment = decode(post["headers"]["x-payment"])
+    assert payment["x402Version"] == 1 and payment["scheme"] == "exact" and payment["network"] == "eip155:4663"
+    a = payment["payload"]["authorization"]
+    assert a["value"] == "25000000" and a["from"] == owner.address.lower()
+    assert int(a["validBefore"]) - int(time.time()) <= 600
+    assert post["body"]["disclosureKey"] == vectors["publicKey"] and post["body"]["controller"] == owner.address
+    message = f"Sapper one-off scan\nTarget: {VAULT.lower()}\nChain: 4663\nChallenge: {post['body']['challenge']}"
+    assert Account.recover_message(encode_defunct(text=message), signature=post["body"]["controlSignature"]) == owner.address
+
+
+def test_on_elysium_the_permit2_lane_stops_at_the_approval_or_sends_it_and_pays(owner):
+    api, client = elysium(owner, {"lane": "elysium"})
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner)
+    assert e.value.code == "approval_needed" and e.value.status == 412
+    assert e.value.approve == {"chainId": 99901, "to": to_checksum_address(ASSET), "data": "0x095ea7b3"}
+    assert str(e.value).count("Nothing was charged") == 1 and "on Elysium" in str(e.value)
+    assert not api.orders
+
+    class Sending(Counting):
+        def send_transaction(self, tx):
+            self.sent.append(tx)
+            api.approved.add(owner.address.lower())
+            return "0x" + "ef" * 32
+
+    sending = Sending(owner)
+    order = client.scan(VAULT, sending, approve=True)
+    assert (order.status, order.chain_id, order.paid) == ("queued", 99901, "25 USDC on Elysium")
+    assert len(sending.sent) == 1
+    first, paid = posts(api)[-2:]
+    assert first["headers"]["payment-signature"] == paid["headers"]["payment-signature"] and "x-payment" not in paid["headers"]
+    payment = decode(paid["headers"]["payment-signature"])
+    assert payment["x402Version"] == 2 and payment["accepted"]["extra"]["assetTransferMethod"] == "permit2"
+    assert payment["payload"]["permit2Authorization"]["spender"] == "0x402085c248EeA27D92E8b30b2C58ed07f9E20001"
+
+
+def test_the_first_lane_is_the_default_and_another_is_chosen_by_name(owner):
+    api, client = elysium(owner)
+    assert client.scan(VAULT, owner).paid == "25 USDC on Base"
+    base = decode(posts(api)[0]["headers"]["payment-signature"])
+    assert base["accepted"]["network"] == "eip155:8453" and base["payload"]["authorization"]["to"] == "0x000000000000000000000000000000000000ba5e"
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner, lane="home")
+    assert e.value.code == "no_lane"
+
+
+def test_a_sapr_payment_whose_quote_expired_is_signed_again_once(owner):
+    api, client = elysium(owner, {"lane": "sapr"}, approved=[owner.address], expire_first_quote=True)
+    assert client.scan(VAULT, owner).paid == "5,000,000 $SAPR on Elysium (20 USDC of value)"
+    first, second = (decode(p["headers"]["payment-signature"]) for p in posts(api))
+    assert first["accepted"]["extra"]["quote"]["id"] == "q-1" and second["accepted"]["extra"]["quote"]["id"] != "q-1"
+
+
+def test_scan_time_pays_with_no_transfer_and_a_wallet_without_enough_is_told(owner):
+    api, client = elysium(owner, scan_time={owner.address: 1})
+    counting = Counting(owner)
+    order = client.scan(VAULT, counting, pay="scan-time")
+    assert (order.paid, order.payment_tx) == ("one scan of scan time", None)
+    [post] = posts(api)
+    assert post["headers"]["sapper-payment"] == "scan-time" and "payment-signature" not in post["headers"] and "x-payment" not in post["headers"]
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner, pay="scan-time")
+    assert e.value.code == "no_scan_time"
+
+
+def test_nothing_is_signed_for_a_watched_contract_or_a_lane_above_the_limit(owner):
+    counting = Counting(owner)
+    api, client = setup(owner, watched=[VAULT])
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, counting)
+    assert e.value.code == "already_watched"
+    dear_api, dear = setup(owner, price=30_000_000)
+    with pytest.raises(SapperError) as e:
+        dear.scan(VAULT, counting)
+    assert e.value.code == "price_too_high"
+    assert str(e.value) == "A scan costs $30 (30 USDG on Robinhood Chain), above this client's limit of $25. Nothing was signed."
+    capped_api, capped = setup(owner, {"max_price": 24_999_999})
+    with pytest.raises(SapperError) as e:
+        capped.scan(VAULT, counting)
+    assert "above this client's limit of $24.999999" in str(e.value)
+    assert counting.calls == 0
+    assert not posts(api) and not posts(dear_api) and not posts(capped_api)
+
+
+def test_a_wallet_that_does_not_control_the_target_is_refused(owner):
+    api, client = setup(owner, controllers={})
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner)
+    assert e.value.code == "not_controller" and "Nothing was charged" in str(e.value)
+    assert not api.orders
+
+
+def test_smart_account_and_unstable_signatures_are_caught_before_sending(owner):
+    other = signer_from_account(Account.from_key("0x" + "11" * 32))
+
+    class Smart:
+        address = owner.address
+        sign_message = staticmethod(owner.sign_message)
+        sign_typed_data = staticmethod(other.sign_typed_data)
+
+    for api, client in (setup(owner), elysium(owner, {"lane": "elysium"})):
+        with pytest.raises(SapperError) as e:
+            client.scan(VAULT, Smart())
+        assert e.value.code == "unsupported_wallet"
+        assert not posts(api)
+
+    class Unstable:
+        address = other.address
+        n = 0
+
+        def sign_message(self, m):
+            Unstable.n += 1
+            return other.sign_message(f"{m}{Unstable.n}")
+
+        sign_typed_data = staticmethod(other.sign_typed_data)
+
+    api, client = setup(owner)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, Unstable())
+    assert e.value.code == "unstable_signature"
+    assert not posts(api)
+
+
+def test_results_carry_found_and_severity_only_and_the_report_opens_for_the_buyer(owner, vectors):
+    api, client = setup(owner)
+    order = client.scan(VAULT, owner).order
+    r = client.scan_result(order)
+    assert (r.status, r.done, r.found, r.advisory, r.severity, r.report_ready) == ("queued", False, None, False, None, False)
+    with pytest.raises(SapperError) as e:
+        client.open_report(order, owner)
+    assert e.value.code == "not_ready"
+
+    api.confirm(order, "Critical")
+    r = client.scan_result(order)
+    assert (r.status, r.done, r.found, r.severity, r.report_ready, r.sealed_to) == ("finding", True, True, "Critical", True, vectors["publicKey"])
+    assert "owner check" not in json.dumps(r.__dict__)
+    assert client.open_report(order, owner)["title"] == "Withdraw lost its owner check"
+    stranger = signer_from_account(Account.from_key("0x" + "22" * 32))
+    with pytest.raises(SapperError) as e:
+        client.open_report(order, stranger)
+    assert e.value.code == "wrong_key"
+
+
+def test_an_advisory_is_done_and_found_and_says_no_replay_confirmed_it(owner):
+    api, client = setup(owner)
+    order = client.scan(VAULT, owner).order
+    api.confirm(order, "High", "advisory")
+    r = client.scan_result(order)
+    assert (r.status, r.done, r.found, r.advisory, r.severity, r.report_ready) == ("advisory", True, True, True, "High", True)
+
+
+def test_wait_for_result_follows_the_scan_to_the_end(owner):
+    api, client = setup(owner)
+    order = client.scan(VAULT, owner).order
+    seen = []
+
+    def update(r):
+        seen.append(r.status)
+        if r.status == "queued":
+            api.orders[order]["status"] = "clear"
+
+    r = client.wait_for_result(order, interval=0.01, on_update=update)
+    assert (r.done, r.found) == (True, False) and seen == ["queued", "clear"]
+
+
+@pytest.mark.skipif(not shutil.which("anvil"), reason="needs anvil on PATH")
+def test_the_account_signer_sends_an_approval_over_json_rpc_and_waits_for_it():
+    port = 18000 + os.getpid() % 1000
+    node = subprocess.Popen(["anvil", "--port", str(port), "--chain-id", "99901", "--silent"])
+    try:
+        url = f"http://127.0.0.1:{port}"
+        for _ in range(100):
+            try:
+                httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+                break
+            except httpx.HTTPError:
+                time.sleep(0.05)
+        # Anvil's first development key.
+        signer = signer_from_account(Account.from_key("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"), {99901: url})
+        tx_hash = signer.send_transaction({"chainId": 99901, "to": "0x000000000000000000000000000000000000dEaD", "data": "0x095ea7b3"})
+        receipt = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionReceipt", "params": [tx_hash]}).json()["result"]
+        assert int(receipt["status"], 16) == 1 and receipt["from"].lower() == signer.address.lower()
+        with pytest.raises(SapperError) as e:
+            signer.send_transaction({"chainId": 8453, "to": "0x000000000000000000000000000000000000dEaD", "data": "0x"})
+        assert e.value.code == "approval_needed"
+    finally:
+        node.terminate()
+        node.wait()
