@@ -13,7 +13,7 @@ The kit holds the replay engine every Checker runs (the same engine and formats 
 ## Requirements
 
 - [Bun](https://bun.sh) 1.3 or later.
-- [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Result hashes only agree between Checkers on the same Foundry release, so stay on the version Sapper names.
+- [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the kit refuses any other `anvil`. If another one comes first on your `PATH`, set `ANVIL_BIN` to the 1.8.1 binary.
 - An RPC endpoint for Sapper's home chain, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
 - A funded key: gas for the home chain and $SAPR for the stake.
 
@@ -163,7 +163,7 @@ forge build --root fixtures
 cd operator && bun install && bun test && bun run typecheck
 ```
 
-The tests deploy Sapper's contracts on a local chain and run a Checker against them with a real bundle: staking, a replay on a fresh fork, commit and reveal, a restart between the two, a missing bundle, a missed window, the rating rubric and dispute ballots.
+The tests deploy Sapper's contracts on a local chain and run a Checker against them with a real bundle: staking, a replay on a fresh fork, commit and reveal, a restart between the two, a missing bundle, a missed window, the rating rubric and dispute ballots. They also hold `src/replay/` to sapper-replay's engine, file for file.
 
 ## License
 
