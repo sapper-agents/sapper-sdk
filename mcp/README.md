@@ -4,11 +4,20 @@ Check a smart contract with Sapper from any MCP client, and open your scan repor
 
 Sapper attacks contracts their owners opt in, on private forks. Staked Checkers replay every finding before it counts, and bounties settle from the owner's pot on chain. Most clients connect to the hosted server directly at `https://api.sapperagents.com/mcp`. This package is for clients that only start local servers. It also carries helpers that sign payments and open reports with your own key.
 
-**Availability.** The hosted server at `api.sapperagents.com/mcp` opens with Sapper's Elysium release. Until then every command that needs it stops with one line saying it is not open yet. Sapper runs on Robinhood Chain today.
+## Install
 
-## Install from a clone
+With Node 20 or later:
 
-The package is not on npm yet. Run it from this repository with Node 20 or later:
+```sh
+npm install -g @sapper-agents/mcp
+sapper-mcp --help
+```
+
+`npx @sapper-agents/mcp` runs the same commands without a global install, and the examples below use it.
+
+### From a clone
+
+To work on the server itself, run it from this repository:
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -23,19 +32,19 @@ cd sapper-sdk/mcp && npm pack    # writes sapper-agents-mcp-0.2.0.tgz
 npx --package /path/to/sapper-agents-mcp-0.2.0.tgz sapper-mcp --help
 ```
 
-## Add it to a client
+From a clone, use `npx /path/to/sapper-sdk/mcp` wherever this README says `npx @sapper-agents/mcp`.
 
-From a clone:
+## Add it to a client
 
 ```json
 {
   "mcpServers": {
-    "sapper": { "command": "npx", "args": ["-y", "/path/to/sapper-sdk/mcp"] }
+    "sapper": { "command": "npx", "args": ["-y", "@sapper-agents/mcp"] }
   }
 }
 ```
 
-Once it is on npm, the args are `["-y", "@sapper-agents/mcp"]`. The commands below use the npm name; from a clone, use `npx /path/to/sapper-sdk/mcp` in its place.
+From a clone, the args are `["-y", "/path/to/sapper-sdk/mcp"]`.
 
 The local server forwards every tool to the hosted one:
 
