@@ -23,6 +23,8 @@ LaneKind = Literal["base", "elysium", "sapr", "home"]
 LANE_KINDS: tuple[str, ...] = ("base", "elysium", "sapr", "home")
 #: The chain each lane pays on. The home lane pays on the chain Sapper settles on, read from the API.
 LANE_CHAINS = {"base": 8453, "elysium": 99901, "sapr": 99901}
+#: The longest a signed payment stays valid, whatever the offer asks for.
+MAX_VALIDITY_SECONDS = 900
 APPROVE_SELECTOR = "0x095ea7b3"
 
 EIP3009_TYPES = {
@@ -136,6 +138,10 @@ def approval(lane: dict[str, Any]) -> dict[str, Any]:
     return {"chainId": chain_id_of(lane), "to": to_checksum_address(lane["asset"]), "data": data}
 
 
+def _validity(lane: dict[str, Any], default: int) -> int:
+    return min(int(lane.get("maxTimeoutSeconds") or default), MAX_VALIDITY_SECONDS)
+
+
 def payment_typed_data(account: str, lane: dict[str, Any], now: int | None = None) -> tuple[dict[str, Any], dict[str, Any], str, dict[str, Any], dict[str, Any]]:
     """The EIP-712 domain, types, primary type and message a lane's payment signs, plus its payload without the signature."""
     now = int(time.time()) if now is None else now
@@ -144,19 +150,20 @@ def payment_typed_data(account: str, lane: dict[str, Any], now: int | None = Non
     if kind in ("base", "home"):
         extra = lane.get("extra") or {}
         nonce = "0x" + os.urandom(32).hex()
-        authorization = {"from": account.lower(), "to": lane["payTo"].lower(), "value": str(lane["amount"]), "validAfter": str(now - 60), "validBefore": str(now + int(lane.get("maxTimeoutSeconds") or 600)), "nonce": nonce}
+        valid_before = now + _validity(lane, 600)
+        authorization = {"from": account.lower(), "to": lane["payTo"].lower(), "value": str(lane["amount"]), "validAfter": str(now - 60), "validBefore": str(valid_before), "nonce": nonce}
         domain = {"name": str(extra.get("name")), "version": str(extra.get("version")), "chainId": chain_id, "verifyingContract": to_checksum_address(lane["asset"])}
-        message = {"from": to_checksum_address(account), "to": to_checksum_address(lane["payTo"]), "value": int(lane["amount"]), "validAfter": now - 60, "validBefore": now + int(lane.get("maxTimeoutSeconds") or 600), "nonce": bytes.fromhex(nonce[2:])}
+        message = {"from": to_checksum_address(account), "to": to_checksum_address(lane["payTo"]), "value": int(lane["amount"]), "validAfter": now - 60, "validBefore": valid_before, "nonce": bytes.fromhex(nonce[2:])}
         return domain, EIP3009_TYPES, "TransferWithAuthorization", message, {"authorization": authorization}
     nonce = str(int.from_bytes(os.urandom(32), "big"))
-    deadline = now + int(lane.get("maxTimeoutSeconds") or 300)
+    deadline = now + _validity(lane, 300)
     permit2_authorization = {
         "from": to_checksum_address(account),
         "permitted": {"token": to_checksum_address(lane["asset"]), "amount": str(lane["amount"])},
         "spender": X402_PERMIT2_PROXY,
         "nonce": nonce,
         "deadline": str(deadline),
-        # As the stock x402 client signs it: valid from the start, until the lane's timeout.
+        # As the stock x402 client signs it: valid from the start, until the lane's timeout or 15 minutes, if sooner.
         "witness": {"to": to_checksum_address(lane["payTo"]), "validAfter": "0"},
     }
     domain = {"name": "Permit2", "chainId": chain_id, "verifyingContract": PERMIT2}

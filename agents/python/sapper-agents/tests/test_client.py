@@ -14,7 +14,7 @@ from eth_utils import to_checksum_address
 from fake_api import ASSET, PRICE, FakeApi
 
 from sapper_agents import DISCLOSURE_MESSAGE, AccountSigner, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
-from sapper_agents.pay import PERMIT2
+from sapper_agents.pay import PERMIT2, kind_of, payment_typed_data
 
 VAULT = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
 ATTACKER = "0x00000000000000000000000000000000DeaDBeef"
@@ -191,6 +191,19 @@ def test_an_approval_other_than_the_exact_permit2_allowance_is_refused_with_noth
         assert e.value.code == "approval_mismatch" and e.value.approve is None
         assert "Nothing was sent and nothing was charged." in str(e.value)
     assert not sending.sent and not api.orders
+
+
+def test_a_signed_payment_is_valid_for_15_minutes_at_most(owner):
+    now = 1_800_000_000
+    for kind in ("base", "elysium", "sapr"):
+        lane = next(l for l in FakeApi(chain_id=99901).v2()["accepts"] if kind_of(l) == kind)
+        message = payment_typed_data(owner.address, {**lane, "maxTimeoutSeconds": 10**9}, now)[3]
+        assert message.get("validBefore", message.get("deadline")) == now + 900
+        message = payment_typed_data(owner.address, {**lane, "maxTimeoutSeconds": 120}, now)[3]
+        assert message.get("validBefore", message.get("deadline")) == now + 120
+    home = FakeApi().home_lane
+    _, _, _, message, payload = payment_typed_data(owner.address, {**home, "amount": home["maxAmountRequired"], "maxTimeoutSeconds": 10**9}, now)
+    assert message["validBefore"] == int(payload["authorization"]["validBefore"]) == now + 900
 
 
 def test_the_first_lane_is_the_default_and_another_is_chosen_by_name(owner):
