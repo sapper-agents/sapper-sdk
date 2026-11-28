@@ -57,7 +57,7 @@ Things that cost stake:
 
 `sapper-operator checker status` shows your stake, strikes and unpaid balance. `sapper-operator checker collect` moves payments for verified work to your address. The Checkers in a confirming majority split 5% of the bounty.
 
-To leave, call `requestUnstake` and `withdrawStake` on the Checker network after the cooldown. A key assigned to an open round waits until it closes.
+To leave, run `sapper-operator checker leave`. It starts the exit cooldown on your whole stake; run it again after the cooldown to take the stake out. Each run says where your key stands. A key assigned to an open round waits until the round closes.
 
 ## Claim findings as a Breaker
 

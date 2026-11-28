@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
+import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseAbi, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { boxKeypair, seal, type Api, type Network, type ReplayPackage } from "../src/api";
@@ -395,6 +395,39 @@ test("preflight replays with the rules and watch tokens the contract is listed w
   expect(second.message).toContain("The bond is back in your bond credit");
   expect(second.cause.message).toBe("Sapper's API answered 503");
 }, 60_000);
+
+test("a Checker leaves in two runs: the cooldown starts, then the stake comes out", async () => {
+  // A key drawn for rounds that are still open waits for them.
+  const drawn = await checker({ rpc: url, key: KEYS[ME]!, api, gate: net.contracts.gate, statePath: stateFile(), log: quiet });
+  expect(await drawn.leave()).toMatchObject({ step: "cooldown started", amount: STAKE });
+
+  const key = generatePrivateKey();
+  const fresh = privateKeyToAccount(key).address;
+  await test_.setBalance({ address: fresh, value: parseEther("1") });
+  await send(GOV, net.contracts.bountyToken, parseAbi(["function mint(address to, uint256 amount)"]), "mint", [fresh, STAKE]);
+  const runner = await checker({ rpc: url, key, api, gate: net.contracts.gate, statePath: stateFile(), log: quiet });
+  await runner.stake(STAKE);
+  const started = (await runner.leave()) as { step: string; amount: bigint; unlockAt: number };
+  expect(started).toMatchObject({ step: "cooldown started", amount: STAKE });
+  expect(await runner.leave()).toMatchObject({ step: "cooling down", amount: STAKE, unlockAt: started.unlockAt });
+  await warp(started.unlockAt - Number((await pub.getBlock()).timestamp) + 1);
+  expect(await drawn.leave()).toMatchObject({ step: "waiting for open rounds" });
+  expect(await runner.leave()).toMatchObject({ step: "withdrawn", amount: STAKE });
+  expect(await runner.leave()).toEqual({ step: "nothing staked" });
+}, 60_000);
+
+test("the CLI exits 0 for --help, and an unreachable API is one line on stderr", async () => {
+  const cli = (args: string[], env: Record<string, string> = {}) => {
+    const p = Bun.spawnSync(["bun", new URL("../src/cli.ts", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env } });
+    return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+  };
+  expect(cli(["--help"])).toMatchObject({ code: 0, out: expect.stringContaining("sapper-operator checker leave") });
+  expect(cli([]).code).toBe(1);
+  const down = cli(["scopes"], { SAPPER_API: "http://127.0.0.1:9" });
+  expect(down.code).toBe(1);
+  expect(down.err.trim()).toStartWith("Sapper's API at http://127.0.0.1:9 could not be reached");
+  expect(down.err.trim().split("\n")).toHaveLength(1);
+});
 
 async function measure(b: Bundle) {
   const f = await fork({ upstream: url, block: b.forkBlock, chainId: b.chainId });

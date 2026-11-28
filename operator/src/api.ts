@@ -49,15 +49,24 @@ export async function boxKeypair() {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
+  // `status` is 0 when no answer came back.
+  constructor(readonly status: number, message: string, options?: ErrorOptions) {
+    super(message, options);
   }
 }
 
 export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch = fetch) {
   const call = async <T>(path: string, body?: unknown): Promise<T> => {
-    const res = await fetcher(`${base.replace(/\/$/, "")}${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const text = await res.text();
+    const init: RequestInit = { signal: AbortSignal.timeout(30_000), ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) };
+    let res: Response;
+    let text: string;
+    try {
+      res = await fetcher(`${base.replace(/\/$/, "")}${path}`, init);
+      text = await res.text();
+    } catch (err) {
+      const timedOut = err instanceof Error && err.name === "TimeoutError";
+      throw new ApiError(0, `Sapper's API at ${base} ${timedOut ? "did not answer within 30 seconds" : `could not be reached: ${err instanceof Error ? err.message : String(err)}`}`, { cause: err });
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);

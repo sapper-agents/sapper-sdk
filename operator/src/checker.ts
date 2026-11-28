@@ -234,5 +234,21 @@ export async function checker(opts: CheckerOptions) {
     return owed;
   }
 
-  return { address: me, contracts, tick, run, status, stake, collect, entries: () => Object.values(state.entries) };
+  // Leaving takes two calls: the first starts the exit cooldown on the whole stake, and once it has passed and no
+  // open round holds the key, the next one takes the stake out. Each call says where the key stands.
+  async function leave() {
+    const c = await pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: "checkerOf", args: [me] });
+    if (c.pending === 0n) {
+      if (c.stake === 0n) return { step: "nothing staked" as const };
+      const { transactionHash: tx } = await session.send(netAt, checkerNetAbi, "requestUnstake", [c.stake]);
+      const after = await pub.readContract({ address: netAt, abi: checkerNetAbi, functionName: "checkerOf", args: [me] });
+      return { step: "cooldown started" as const, amount: c.stake, unlockAt: Number(after.unlockAt), tx };
+    }
+    if ((await session.now()) < Number(c.unlockAt)) return { step: "cooling down" as const, amount: c.pending, unlockAt: Number(c.unlockAt) };
+    if (c.openRounds > 0) return { step: "waiting for open rounds" as const, amount: c.pending, openRounds: c.openRounds };
+    const { transactionHash: tx } = await session.send(netAt, checkerNetAbi, "withdrawStake");
+    return { step: "withdrawn" as const, amount: c.pending, tx };
+  }
+
+  return { address: me, contracts, tick, run, status, stake, collect, leave, entries: () => Object.values(state.entries) };
 }
