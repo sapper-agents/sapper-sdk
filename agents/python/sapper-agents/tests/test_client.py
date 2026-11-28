@@ -73,9 +73,10 @@ def test_status_checks_the_settlement_chain_read_from_the_api_and_refuses_bad_ad
     s = client.status(VAULT)
     assert [c["path"] for c in api.calls] == ["/chains", f"/contracts/99901/{VAULT.lower()}"]
     assert s.watched and s.state == "watched" and s.chain == "Elysium" and s.findings == {"confirmed": 1, "settled": 0}
-    with pytest.raises(SapperError) as e:
-        client.status("0x1234")
-    assert e.value.code == "invalid_address"
+    for bad in ("0x1234", VAULT + "\n", "\n" + VAULT):
+        with pytest.raises(SapperError) as e:
+            client.status(bad)
+        assert e.value.code == "invalid_address"
     assert client.status(VAULT, 4663).chain_id == 4663
     assert len([c for c in api.calls if c["path"] == "/chains"]) == 1
     pinned_api, pinned = connect(owner, {"chain_id": 8453}, chain_id=99901)
@@ -401,6 +402,15 @@ def test_results_carry_found_and_severity_only_and_the_report_opens_for_the_buye
     with pytest.raises(SapperError) as e:
         client.open_report(order, stranger)
     assert e.value.code == "wrong_key"
+
+
+def test_an_order_id_with_anything_around_it_is_refused_before_a_request(owner):
+    api, client = connect(owner)
+    for bad in ("3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10\n", " 3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10", None):
+        with pytest.raises(SapperError) as e:
+            client.scan_result(bad)
+        assert e.value.code == "not_found"
+    assert not api.calls
 
 
 def test_an_advisory_is_done_and_found_and_says_no_replay_confirmed_it(owner):

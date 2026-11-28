@@ -30,8 +30,8 @@ DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the 
 
 Severity = Literal["Critical", "High", "Medium", "Low"]
 
-_ADDRESS = re.compile(r"^0x[0-9a-fA-F]{40}$")
-_ORDER = re.compile(r"^[0-9a-fA-F-]{36}$")
+_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+_ORDER = re.compile(r"[0-9a-fA-F-]{36}")
 
 STAGES = {
     "paid": "Payment settled, waiting for a scanner",
@@ -228,7 +228,7 @@ def dollars(micro: int) -> str:
 
 
 def _address(value: str) -> str:
-    if not isinstance(value, str) or not _ADDRESS.match(value):
+    if not isinstance(value, str) or not _ADDRESS.fullmatch(value):
         raise SapperError("invalid_address", f'"{value}" is not a contract address.')
     return value.lower()
 
@@ -558,7 +558,7 @@ class SapperClient:
         raise SapperError("request_failed", f"The scan could not start: {reason}", code)
 
     def _order(self, order: str) -> dict[str, Any]:
-        if not _ORDER.match(order or ""):
+        if not isinstance(order, str) or not _ORDER.fullmatch(order):
             raise SapperError("not_found", f'"{order}" is not a scan order id.')
         code, body, _ = self._request("GET", f"/scan/{order.lower()}")
         if code == 404:
