@@ -598,9 +598,9 @@ def test_a_route_sapper_has_not_opened_yet_is_unavailable_and_says_when_it_opens
     assert (e.value.code, str(e.value)) == ("not_found", "Unknown chain.")
 
 
-def production(**client):
-    """Sapper's API as it answers today: /scan/quote live with its own lane on Robinhood Chain, /chains not yet open."""
-    api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found")})
+def production(settles_on=4663, **client):
+    """Sapper's API with /scan/quote answering for the chain it settles on and /chains not answering."""
+    api = FakeApi(chain_id=settles_on, answers={r"/chains": httpx.Response(404, text="404 Not Found")})
     return api, SapperClient(http=api.client(), **client)
 
 
@@ -610,20 +610,24 @@ def test_the_quote_works_while_the_chain_list_is_not_open(owner):
     assert (q.chain_id, q.chain, q.price, q.price_label, [lane.kind for lane in q.lanes]) == (4663, "Robinhood Chain", 25_000_000, "25 USDG on Robinhood Chain", ["home"])
     assert client.api_url == "https://api.sapperagents.com"
 
-    # Without a chain_id, the default API's own chain is used, and only for a lane on that chain.
+    # Without a chain_id, the default API's own chain is used: Elysium, and only for a lane on that chain.
+    _, client = production(settles_on=99901)
+    q = client.quote()
+    assert (q.chain_id, q.chain, q.price, q.price_label) == (99901, "Elysium", 25_000_000, "25 USDC on Base")
+    assert [(lane.kind, lane.chain_id, lane.label) for lane in q.lanes] == [
+        ("base", 8453, "25 USDC on Base"),
+        ("elysium", 99901, "25 USDC on Elysium"),
+        ("sapr", 99901, "5,000,000 $SAPR on Elysium (20 USDC of value)"),
+    ]
     _, client = production()
-    assert client.quote().lanes[0].chain_id == 4663
+    with pytest.raises(SapperError) as e:
+        client.quote()
+    assert e.value.code == "no_lane" and str(e.value) == "Sapper's offer asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium. Nothing was signed."
     elsewhere = {**FakeApi().unpaid(), "accepts": [{**FakeApi().home_lane, "network": "eip155:1"}]}
     api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found"), r"/scan/quote": httpx.Response(200, json=elsewhere)})
     with pytest.raises(SapperError) as e:
         SapperClient(http=api.client()).quote()
-    assert e.value.code == "no_lane" and str(e.value) == "Sapper's offer asks for a payment on chain 1, and this client pays Sapper on Robinhood Chain. Nothing was signed."
-
-    # A chain_id the offer's own lane is not on is held to as well.
-    _, client = production(chain_id=99901)
-    with pytest.raises(SapperError) as e:
-        client.quote()
-    assert e.value.code == "no_lane" and "asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium" in str(e.value)
+    assert e.value.code == "no_lane" and str(e.value) == "Sapper's offer asks for a payment on chain 1, and this client pays Sapper on Elysium. Nothing was signed."
 
     # Another API, and no chain_id: the client cannot tell which chain the lane pays on.
     api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found")})

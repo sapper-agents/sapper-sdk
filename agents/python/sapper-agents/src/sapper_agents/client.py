@@ -29,8 +29,8 @@ DEFAULT_MAX_PRICE = 25_000_000
 # Public endpoints for the one approval a Permit2 lane may need first. Other chains need `rpc_urls`.
 PUBLIC_RPC = {99901: "https://rpc.elysium.kinetiq.xyz"}
 _KNOWN = {8453: "Base", 99901: "Elysium", 4663: "Robinhood Chain"}
-# The chain Sapper's own API settles on until it lists its chains, with the Elysium release.
-_SETTLES_ON = {DEFAULT_API_URL: 4663}
+# The chain Sapper's own API settles on, for a quote while its chain list does not answer.
+_SETTLES_ON = {DEFAULT_API_URL: 99901}
 # Must match the message the Sapper console and @sapper-agents/client sign: a different message derives a different key.
 DISCLOSURE_MESSAGE = "Sapper disclosure key\n\nSigning this message creates the key that opens your private Sapper findings. It does not authorize any transaction."
 
