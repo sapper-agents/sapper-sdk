@@ -96,17 +96,17 @@ def pick_lane(offer: dict[str, Any], wanted: str | None = None) -> dict[str, Any
     asked for by name, because its dollar value comes from Sapper's own quote."""
     signable = [lane for lane in offer.get("accepts") or [] if kind_of(lane)]
     if wanted:
-        lane = next((l for l in signable if kind_of(l) == wanted), None)
+        lane = next((option for option in signable if kind_of(option) == wanted), None)
     else:
-        lane = next((l for l in signable if kind_of(l) != "sapr"), None)
+        lane = next((option for option in signable if kind_of(option) != "sapr"), None)
     if lane:
         return lane
-    have = ", ".join(kind_of(l) or "" for l in signable) or "none"
+    have = ", ".join(kind_of(option) or "" for option in signable) or "none"
     if wanted:
-        raise ValueError(f"Sapper does not offer the {wanted} lane right now. Lanes a payment key can pay: {have}.")
+        raise ValueError(f"The {wanted} lane is not in Sapper's offer right now. Lanes a payment key can pay: {have}.")
     if signable:
-        raise ValueError('Sapper offers only $SAPR right now, which is paid only when asked for: pass lane="sapr".')
-    raise ValueError("Sapper offered no lane a payment key can pay.")
+        raise ValueError('Only $SAPR is on offer right now, and it is paid only when asked for: pass lane="sapr".')
+    raise ValueError("No lane in Sapper's offer is one a payment key can pay.")
 
 
 def cost_of(lane: dict[str, Any]) -> int:

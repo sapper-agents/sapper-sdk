@@ -14,7 +14,7 @@ from eth_account.messages import encode_defunct
 from eth_utils import to_checksum_address
 from fake_api import ASSET, PRICE, FakeApi
 
-from sapper_agents import DISCLOSURE_MESSAGE, AccountSigner, SapperClient, SapperError, keypair_from_signature, open_sealed, signer_from_account
+from sapper_agents import DISCLOSURE_MESSAGE, AccountSigner, Rule, SapperClient, SapperError, dollars, keypair_from_signature, open_sealed, signer_from_account, signer_from_env, signer_from_key
 from sapper_agents.pay import PERMIT2, kind_of, lane_text, payment_typed_data
 
 VAULT = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
@@ -86,11 +86,11 @@ def test_status_checks_the_settlement_chain_read_from_the_api_and_refuses_bad_ad
 def test_the_quote_names_each_lane_a_wallet_can_pay_in_sappers_order(owner):
     _, client = connect(owner)
     q = client.quote()
-    assert (q.chain_id, q.chain, q.price, q.price_label, [l.kind for l in q.lanes]) == (4663, "Robinhood Chain", 25_000_000, "25 USDG on Robinhood Chain", ["home"])
+    assert (q.chain_id, q.chain, q.price, q.price_label, [lane.kind for lane in q.lanes]) == (4663, "Robinhood Chain", 25_000_000, "25 USDG on Robinhood Chain", ["home"])
     _, client = elysium(owner)
     q = client.quote()
     assert (q.chain_id, q.price_label) == (99901, "25 USDC on Base")
-    assert [(l.kind, l.label, l.cost) for l in q.lanes] == [
+    assert [(lane.kind, lane.label, lane.cost) for lane in q.lanes] == [
         ("base", "25 USDC on Base", 25_000_000),
         ("elysium", "25 USDC on Elysium", 25_000_000),
         ("sapr", "5,000,000 $SAPR on Elysium (20 USDC of value)", 20_000_000),
@@ -102,13 +102,13 @@ def test_lanes_on_any_chain_but_their_own_are_dropped(owner):
     class Elsewhere(FakeApi):
         def v2(self):
             offer = super().v2()
-            moved = [{**l, "network": "eip155:1"} for l in offer["accepts"] if l["network"] == "eip155:99901"]
+            moved = [{**lane, "network": "eip155:1"} for lane in offer["accepts"] if lane["network"] == "eip155:99901"]
             home = {**offer["accepts"][0], "network": "eip155:4663", "extra": {"name": "Global Dollar", "version": "1"}}
             return {**offer, "accepts": [*moved, home, offer["accepts"][0]]}
 
     api = Elsewhere(chain_id=99901, controllers={VAULT: owner.address})
     client = SapperClient(api_url="https://api.test", http=api.client())
-    assert [(l.kind, l.chain_id) for l in client.quote().lanes] == [("base", 8453)]
+    assert [(lane.kind, lane.chain_id) for lane in client.quote().lanes] == [("base", 8453)]
     for lane in ("elysium", "sapr", "home"):
         with pytest.raises(SapperError) as e:
             client.scan(VAULT, owner, lane=lane)
@@ -125,7 +125,7 @@ def test_amounts_are_cut_to_six_decimals_before_trailing_zeros_go():
 def test_on_robinhood_chain_a_paid_scan_signs_one_eip3009_payment_and_proves_control_by_the_challenge(owner, vectors):
     api, client = connect(owner)
     order = client.scan(VAULT, owner)
-    assert (order.status, order.target, order.chain_id, order.paid) == ("queued", VAULT.lower(), 4663, "25 USDG on Robinhood Chain")
+    assert (order.status, order.target, order.chain_id, order.paid) == ("queued", VAULT, 4663, "25 USDG on Robinhood Chain")
     [post] = posts(api)
     assert "payment-signature" not in post["headers"]
     payment = decode(post["headers"]["x-payment"])
@@ -204,7 +204,7 @@ def test_an_approval_other_than_the_exact_permit2_allowance_is_refused_with_noth
 def test_a_signed_payment_is_valid_for_15_minutes_at_most(owner):
     now = 1_800_000_000
     for kind in ("base", "elysium", "sapr"):
-        lane = next(l for l in FakeApi(chain_id=99901).v2()["accepts"] if kind_of(l) == kind)
+        lane = next(option for option in FakeApi(chain_id=99901).v2()["accepts"] if kind_of(option) == kind)
         message = payment_typed_data(owner.address, {**lane, "maxTimeoutSeconds": 10**9}, now)[3]
         assert message.get("validBefore", message.get("deadline")) == now + 900
         message = payment_typed_data(owner.address, {**lane, "maxTimeoutSeconds": 120}, now)[3]
@@ -238,8 +238,8 @@ class SaprFirst(FakeApi):
 
     def v2(self):
         offer = super().v2()
-        sapr = [l for l in offer["accepts"] if (l.get("extra") or {}).get("quote")]
-        rest = [] if self.only_sapr else [l for l in offer["accepts"] if l not in sapr]
+        sapr = [lane for lane in offer["accepts"] if (lane.get("extra") or {}).get("quote")]
+        rest = [] if self.only_sapr else [lane for lane in offer["accepts"] if lane not in sapr]
         return {**offer, "accepts": sapr + rest}
 
 
@@ -528,7 +528,7 @@ def test_answers_in_an_unexpected_form_are_failed_requests(owner, pattern, answe
     api, client = connect(owner, answers={pattern: answer})
     with pytest.raises(SapperError) as e:
         call(client, owner)
-    assert e.value.code == "request_failed" and str(e.value).startswith("Sapper")
+    assert e.value.code == "request_failed" and str(e.value).startswith("The ") and "from Sapper" in str(e.value)
 
 
 def test_a_started_scan_without_an_order_id_says_it_was_paid(owner):
@@ -568,3 +568,241 @@ def test_the_account_signer_sends_an_approval_over_json_rpc_and_waits_for_it():
     finally:
         node.terminate()
         node.wait()
+
+
+ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+RULE = {"id": "assets-floor", "description": "Assets stay above 12 ETH", "lhs": {"call": {"target": VAULT, "fn": "totalAssets() view returns (uint256)", "args": []}}, "op": ">=", "rhs": {"const": "12000000000000000000"}}
+
+
+@pytest.mark.parametrize("pay", ["scan_time", None, "Scan-Time", "card"])
+def test_pay_takes_only_the_documented_modes_and_refuses_before_any_request(owner, pay):
+    api, client = connect(owner, scan_time={owner.address: 5})
+    counting = Counting(owner)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, counting, pay=pay)
+    assert e.value.code == "invalid_pay" and 'pay="x402"' in str(e.value) and 'pay="scan-time"' in str(e.value)
+    assert counting.calls == 0 and not api.calls
+
+
+def test_a_route_sapper_has_not_opened_yet_is_unavailable_and_says_when_it_opens(owner):
+    for answer in (httpx.Response(404, text="404 Not Found"), httpx.Response(404)):
+        api, client = connect(owner, answers={r"/chains": answer, r"/contracts/.*": answer})
+        for call in (lambda c: c.status(VAULT), lambda c: c.status(VAULT, 4663), lambda c: c.home()):
+            with pytest.raises(SapperError) as e:
+                call(client)
+            assert (e.value.code, e.value.status) == ("unavailable", 404)
+            assert str(e.value) == "This part of Sapper's API opens with the Elysium release. https://api.test does not offer it yet."
+    _, client = connect(owner, answers={r"/contracts/.*": httpx.Response(404, json={"error": "Unknown chain."})})
+    with pytest.raises(SapperError) as e:
+        client.status(VAULT, 1)
+    assert (e.value.code, str(e.value)) == ("not_found", "Unknown chain.")
+
+
+def production(**client):
+    """Sapper's API as it answers today: /scan/quote live with its own lane on Robinhood Chain, /chains not yet open."""
+    api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found")})
+    return api, SapperClient(http=api.client(), **client)
+
+
+def test_the_quote_works_while_the_chain_list_is_not_open(owner):
+    api, client = production(chain_id=4663)
+    q = client.quote()
+    assert (q.chain_id, q.chain, q.price, q.price_label, [lane.kind for lane in q.lanes]) == (4663, "Robinhood Chain", 25_000_000, "25 USDG on Robinhood Chain", ["home"])
+    assert client.api_url == "https://api.sapperagents.com"
+
+    # Without a chain_id, the default API's own chain is used, and only for a lane on that chain.
+    _, client = production()
+    assert client.quote().lanes[0].chain_id == 4663
+    elsewhere = {**FakeApi().unpaid(), "accepts": [{**FakeApi().home_lane, "network": "eip155:1"}]}
+    api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found"), r"/scan/quote": httpx.Response(200, json=elsewhere)})
+    with pytest.raises(SapperError) as e:
+        SapperClient(http=api.client()).quote()
+    assert e.value.code == "no_lane" and str(e.value) == "Sapper's offer asks for a payment on chain 1, and this client pays Sapper on Robinhood Chain. Nothing was signed."
+
+    # A chain_id the offer's own lane is not on is held to as well.
+    _, client = production(chain_id=99901)
+    with pytest.raises(SapperError) as e:
+        client.quote()
+    assert e.value.code == "no_lane" and "asks for a payment on Robinhood Chain, and this client pays Sapper on Elysium" in str(e.value)
+
+    # Another API, and no chain_id: the client cannot tell which chain the lane should be on.
+    api = FakeApi(answers={r"/chains": httpx.Response(404, text="404 Not Found")})
+    with pytest.raises(SapperError) as e:
+        SapperClient(api_url="https://api.test", http=api.client()).quote()
+    assert e.value.code == "unavailable" and "SapperClient(chain_id=4663)" in str(e.value) and str(e.value).endswith("Nothing was signed.")
+
+
+def test_the_chain_list_still_pins_the_quote_when_it_answers(owner):
+    api, client = connect(owner, {"chain_id": 99901})
+    q = client.quote()
+    assert (q.chain_id, [lane.kind for lane in q.lanes]) == (4663, ["home"])
+    assert [c["path"] for c in api.calls] == ["/scan/quote", "/chains"]
+
+
+def test_addresses_in_one_case_are_taken_mixed_case_must_pass_eip55_and_answers_come_back_checksummed(owner):
+    api, client = connect(owner, watched=[VAULT])
+    for written in (VAULT.lower(), "0x" + VAULT[2:].upper(), VAULT):
+        assert client.status(written).address == VAULT
+    assert all(c["path"].endswith(VAULT.lower()) for c in api.calls if c["path"].startswith("/contracts/"))
+    flipped = VAULT[:3] + VAULT[3].swapcase() + VAULT[4:]
+    calls = len(api.calls)
+    with pytest.raises(SapperError) as e:
+        client.status(flipped)
+    assert e.value.code == "invalid_address" and str(e.value).startswith(f"{flipped} fails its EIP-55 checksum") and len(api.calls) == calls
+
+    api, client = connect(owner)
+    order = client.scan(VAULT.lower(), owner)
+    assert order.target == VAULT and client.scan_result(order.order).target == VAULT
+    assert posts(api)[0]["body"]["target"] == VAULT.lower()
+
+
+@pytest.mark.parametrize("raw", [ANVIL_KEY, ANVIL_KEY[2:], f"  {ANVIL_KEY}\n", "0X" + ANVIL_KEY[2:].upper()])
+def test_a_key_is_read_with_or_without_0x_and_whitespace_around_it(monkeypatch, raw):
+    monkeypatch.setenv("SAPPER_PRIVATE_KEY", raw)
+    assert signer_from_env().address == "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    assert signer_from_key(raw).address == "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+
+
+@pytest.mark.parametrize("raw", ["0x1234", "not a key", ANVIL_KEY[:-1], ANVIL_KEY + "00", ANVIL_KEY[:-1] + "g", "0x" + "0" * 64, "0x" + "f" * 64, "hunter2"])
+def test_a_malformed_key_is_refused_without_repeating_it(monkeypatch, raw):
+    monkeypatch.setenv("SAPPER_PRIVATE_KEY", raw)
+    for make in (signer_from_env, lambda: signer_from_key(raw)):
+        with pytest.raises(SapperError) as e:
+            make()
+        assert e.value.code == "invalid_key" and raw.strip()[2:] not in str(e.value) and raw.strip() not in str(e.value)
+        assert e.value.__cause__ is None and e.value.__context__ is None
+
+
+def test_an_unset_key_variable_is_refused_and_a_bad_rpc_chain_named(monkeypatch):
+    monkeypatch.delenv("SAPPER_PRIVATE_KEY", raising=False)
+    with pytest.raises(SapperError) as e:
+        signer_from_env()
+    assert e.value.code == "no_key" and str(e.value).startswith("SAPPER_PRIVATE_KEY is not set.")
+    monkeypatch.setenv("AGENT_KEY", " ")
+    with pytest.raises(SapperError) as e:
+        signer_from_env("AGENT_KEY")
+    assert e.value.code == "no_key"
+    monkeypatch.setenv("AGENT_KEY", ANVIL_KEY)
+    monkeypatch.setenv("SAPPER_RPC_URL", "https://rpc.test")
+    monkeypatch.setenv("SAPPER_RPC_CHAIN_ID", "elysium")
+    with pytest.raises(SapperError) as e:
+        signer_from_env("AGENT_KEY")
+    assert e.value.code == "invalid_rpc"
+    monkeypatch.setenv("SAPPER_RPC_CHAIN_ID", "99901")
+    assert signer_from_env("AGENT_KEY")._rpcs[99901] == "https://rpc.test"
+
+
+def test_a_missing_signer_or_a_raw_account_is_refused_with_the_constructor_to_use(owner):
+    api, client = connect(owner)
+    account = Account.from_key(ANVIL_KEY)
+    for given, hint in ((None, "signer_from_key(key)"), (account, "signer_from_account(account)"), (ANVIL_KEY, "signer_from_key(key)"), (object(), "signer_from_key(key)")):
+        with pytest.raises(SapperError) as e:
+            client.scan(VAULT, given)
+        assert e.value.code == "invalid_signer" and hint in str(e.value) and ANVIL_KEY[2:] not in str(e.value)
+    with pytest.raises(SapperError) as e:
+        client.open_report("3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10", account)
+    assert e.value.code == "invalid_signer"
+    with pytest.raises(SapperError) as e:
+        signer_from_account(ANVIL_KEY)
+    assert e.value.code == "invalid_signer" and "signer_from_key(key)" in str(e.value) and ANVIL_KEY[2:] not in str(e.value)
+    assert not api.calls
+
+
+def test_errors_show_the_api_url_without_user_info_or_path():
+    def refuse(request):
+        raise httpx.ConnectError("connection refused")
+
+    for url, shown in (("http://u:hunter2@127.0.0.1:1/SECRETKEY123", "http://127.0.0.1:1"), ("https://api.test/v1?key=SECRETKEY123", "https://api.test"), ("api.sapperagents.com", "the API URL given")):
+        with SapperClient(api_url=url, chain_id=4663, http=httpx.Client(transport=httpx.MockTransport(refuse))) as client:
+            with pytest.raises(SapperError) as e:
+                client.status(VAULT)
+        assert e.value.code == "unavailable" and str(e.value).startswith(f"Could not reach Sapper at {shown}: ")
+        assert "hunter2" not in str(e.value) and "SECRETKEY123" not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "rules, said",
+    [
+        ([{"foo": 1}], "Rule 1 has foo, which a rule does not take."),
+        (["not a rule"], "Rule 1 is a str."),
+        ({"id": "x"}, "rules is a dict; pass a list of rules."),
+        ([{**RULE, "id": "Assets Floor"}], "Rule 1: id is 2 to 64 lowercase letters"),
+        ([{**RULE, "rhs": {"const": "12 ether"}}], "Rule 1, rhs: const is an integer written as a decimal string"),
+        ([{**RULE, "rhs": {"const": 12}}], "Rule 1, rhs: const is an integer written as a decimal string"),
+        ([{**RULE, "lhs": {"call": {"target": "0x1234", "fn": "totalAssets()"}}}], "Rule 1, lhs: the call's target is not a contract address."),
+        ([{**RULE, "lhs": {"value": "1"}}], "Rule 1, lhs is neither a call"),
+        ([{**RULE, "op": "=>"}], "Rule 1: op is one of == != >= <= > <."),
+        ([{k: v for k, v in RULE.items() if k != "rhs"}], "Rule 1 has no rhs."),
+        ([RULE, {**RULE, "severity": "Severe"}], "Rule 2: severity is Critical, High, Medium or Low"),
+        ([RULE] * 33, "A scan tests at most 32 rules, and these are 33."),
+    ],
+)
+def test_rules_outside_the_documented_shape_are_refused_before_any_request(owner, rules, said):
+    api, client = connect(owner)
+    counting = Counting(owner)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, counting, rules=rules)
+    assert e.value.code == "invalid_rules" and str(e.value).startswith(said) and str(e.value).endswith("Nothing was signed.")
+    assert counting.calls == 0 and not api.calls
+
+
+def test_rule_objects_and_dicts_are_sent_in_the_apis_shape(owner):
+    api, client = connect(owner)
+    rule = Rule(id="assets-floor", description="Assets stay above 12 ETH", lhs={"call": {"target": VAULT, "fn": "totalAssets() view returns (uint256)"}}, op=">=", rhs={"const": "12000000000000000000"})
+    client.scan(VAULT, owner, rules=[rule, {**RULE, "id": "assets-floor-2", "severity": "High"}])
+    sent = posts(api)[0]["body"]["rules"]
+    assert sent == [RULE, {**RULE, "id": "assets-floor-2", "severity": "High"}]
+
+
+def test_wait_for_result_times_out_with_the_order_and_how_to_keep_waiting(owner):
+    _, client = connect(owner)
+    order = client.scan(VAULT, owner).order
+    with pytest.raises(SapperError) as e:
+        client.wait_for_result(order, timeout=0.05, interval=0.01)
+    assert e.value.code == "timed_out"
+    assert str(e.value) == f'Scan {order} is not done after 0.05 seconds: waiting for a scanner. It keeps running. Call wait_for_result("{order}") to keep waiting, or scan_result("{order}") to check it once.'
+
+
+def test_a_second_412_after_the_approval_was_sent_names_its_transaction(owner):
+    api, client = elysium(owner, {"lane": "elysium"})
+
+    class Sending(Counting):
+        def send_transaction(self, tx):
+            self.sent.append(tx)
+            return "0x" + "ef" * 32
+
+    sending = Sending(owner)
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, sending, approve=True)
+    assert e.value.code == "approval_needed" and len(sending.sent) == 1
+    assert str(e.value) == f"The Permit2 approval was sent in 0x{'ef' * 32} and Sapper does not see it yet. Nothing was charged. Scan again once it confirms."
+    assert not api.orders
+
+
+def test_odd_answers_are_worded_for_what_happened(owner):
+    for body in (httpx.Response(200), httpx.Response(200, json={"chains": []})):
+        _, client = connect(owner, answers={r"/chains": body})
+        with pytest.raises(SapperError) as e:
+            client.home()
+        assert (e.value.code, str(e.value)) == ("request_failed", "The chain list from Sapper does not name the chain it settles on.")
+    _, client = connect(owner, answers={r"/chains": httpx.Response(200, text="<html>")})
+    with pytest.raises(SapperError) as e:
+        client.home()
+    assert str(e.value) == "The answer from Sapper (HTTP 200) is not JSON."
+
+    _, client = connect(owner, answers={r"/scan": httpx.Response(200)})
+    with pytest.raises(SapperError) as e:
+        client.scan(VAULT, owner)
+    assert e.value.code == "request_failed" and str(e.value).startswith("The scan request failed: HTTP 200, with no order id. The payment of 25 USDG on Robinhood Chain may have settled.")
+
+
+def test_dollars_and_max_price_take_whole_non_negative_micro_dollars():
+    assert (dollars(0), dollars(25_000_000), dollars(24_999_999)) == ("$0", "$25", "$24.999999")
+    for bad in (-1, 1.5, True, "25"):
+        with pytest.raises(ValueError):
+            dollars(bad)
+    for bad in (-1, "25000000", None, 25_000_000.5, True):
+        with pytest.raises(SapperError) as e:
+            SapperClient(max_price=bad)
+        assert e.value.code == "invalid_max_price" and "micro-dollars" in str(e.value)
+    assert SapperClient(max_price=0).max_price == 0

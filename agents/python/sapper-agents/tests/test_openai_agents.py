@@ -72,8 +72,8 @@ def test_tools_answer_in_words_when_an_answer_is_unexpected_or_a_node_fails(vect
     order = "3f1c2a9e-8b7d-4c6e-9a51-2d0e7b4f6a10"
     api = FakeApi(answers={r"/contracts/.*": httpx.Response(200, json={"address": VAULT}), r"/scan/[0-9a-f-]{36}": httpx.Response(200, json=[order])})
     check, result = sapper_tools(client=SapperClient(api_url="https://api.test", http=api.client()))
-    assert invoke(check, {"contract": VAULT, "chain_id": None}).startswith("Sapper: Sapper's contract status")
-    assert invoke(result, {"order": order}).startswith("Sapper: Sapper answered 200 with JSON that is not an object")
+    assert invoke(check, {"contract": VAULT, "chain_id": None}).startswith("Sapper: The contract status from Sapper is not in the form")
+    assert invoke(result, {"order": order}) == "Sapper: The answer from Sapper (HTTP 200) is JSON but not an object."
 
     def refuse(request):
         raise httpx.ConnectError("connection refused")

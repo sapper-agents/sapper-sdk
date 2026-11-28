@@ -1,4 +1,5 @@
 import json
+import re
 
 import httpx
 from eth_account import Account
@@ -64,8 +65,8 @@ def test_tools_answer_in_words_when_an_answer_is_unexpected_or_a_node_fails(vect
     for status in ({"address": VAULT}, potless):
         api = FakeApi(answers={r"/contracts/.*": httpx.Response(200, json=status), r"/scan/[0-9a-f-]{36}": httpx.Response(200, json={"order": order})})
         check, result = SapperToolkit(client=SapperClient(api_url="https://api.test", http=api.client())).get_tools()
-        assert check.invoke({"contract": VAULT}).startswith("Sapper: Sapper's ")
-        assert result.invoke({"order": order}).startswith("Sapper: Sapper's scan order")
+        assert re.match(r"Sapper: The (contract status|answer) from Sapper is not in the form this client reads", check.invoke({"contract": VAULT}))
+        assert result.invoke({"order": order}).startswith("Sapper: The scan order from Sapper is not in the form")
 
     api = FakeApi(chain_id=99901, controllers={VAULT: owner.address})
     down = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503, text="<html>down</html>")))
@@ -75,4 +76,4 @@ def test_tools_answer_in_words_when_an_answer_is_unexpected_or_a_node_fails(vect
     assert out.startswith("Sapper: eth_gasPrice failed: the RPC endpoint answered HTTP 503") and "SECRETKEY" not in out and not api.orders
 
     with SapperClient(api_url="https://api.test\n") as unreachable:
-        assert SapperToolkit(client=unreachable).get_tools()[0].invoke({"contract": VAULT}).startswith("Sapper: Sapper could not be reached")
+        assert SapperToolkit(client=unreachable).get_tools()[0].invoke({"contract": VAULT}).startswith("Sapper: Could not reach Sapper at https://api.test:")
