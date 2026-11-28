@@ -47,6 +47,7 @@ jobs:
       - run: uv venv --python 3.12 && uv pip install -e "sapper-agents[openai-agents]" -e langchain-sapper pytest langchain-tests langgraph
       - run: uv run --no-project pytest -q -W error -p no:asyncio sapper-agents/tests langchain-sapper/tests
       - run: uv build --out-dir /tmp/dist sapper-agents && uv build --out-dir /tmp/dist langchain-sapper
+      - run: uvx twine check --strict /tmp/dist/*
 
   mcp:
     runs-on: ubuntu-latest
