@@ -154,7 +154,10 @@ jobs:
       # The registry commit the descriptors were last checked against.
       REGISTRY_REF: 4754709c888d56175e2184252a8017239a8fa8c9
       # sapper-contracts v1.0.0, the release deployed on Robinhood Chain.
-      CONTRACTS_REF: 9c16b340a48473a7680f4ba549c33725e6ce6145
+      CONTRACTS_V1_REF: 9c16b340a48473a7680f4ba549c33725e6ce6145
+      # sapper-contracts v2.0.0, the release deployed on Elysium, and the later commit that records that deployment.
+      CONTRACTS_V2_REF: 3db06becabe7fccf8234a12c762f3118aa95a598
+      ELYSIUM_RECORD_REF: e60059593cf62c10163bd921e2692c0a632619b2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,15 +175,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: sapper-agents/sapper-contracts
-          ref: ${{ env.CONTRACTS_REF }}
+          ref: ${{ env.CONTRACTS_V1_REF }}
           path: contracts-v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sapper-agents/sapper-contracts
+          ref: ${{ env.CONTRACTS_V2_REF }}
+          path: contracts-v2
+      - name: add the record of the Elysium deployment to the v2.0.0 checkout
+        run: |
+          git -C contracts-v2 fetch --depth 1 origin "$ELYSIUM_RECORD_REF"
+          git -C contracts-v2 checkout FETCH_HEAD -- deployments
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: v1.8.1
-      - name: the descriptors and abi/4663.json match the contracts deployed on Robinhood Chain
+      - name: the descriptors and abi/<chain>.json match the contracts deployed on Robinhood Chain and Elysium
         run: |
-          (cd contracts-v1 && forge soldeer install && forge build --skip test --skip script)
-          python clear-signing/check-abi.py contracts-v1
+          for c in contracts-v1 contracts-v2; do (cd "$c" && forge soldeer install && forge build --skip test --skip script); done
+          python clear-signing/check-abi.py 4663=contracts-v1 99901=contracts-v2
 
   copies:
     runs-on: ubuntu-latest
