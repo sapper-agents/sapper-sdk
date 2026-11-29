@@ -24,11 +24,11 @@ export const SECTION_KEYS = [...DEPLOYMENT_KEYS, "failOn", "maxPrice", "payWith"
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-// The known key a mistyped one most likely meant: the same word in another case, or with or without a plural s.
+// The known key a mistyped one resembles: the same word in another case, or with or without a plural s.
 const meant = (key: string, known: string[]) => known.find((k) => [key, `${key}s`, key.replace(/s$/, "")].some((c) => c.toLowerCase() === k.toLowerCase()));
 
 /**
- * Keys the plugin does not read, each with the key it most likely meant. TypeScript names these; in a JavaScript
+ * Keys the plugin does not read, each with the known key it resembles. TypeScript names these; in a JavaScript
  * config they would pass unnoticed.
  */
 export function unknownKeys(v: Record<string, unknown>, known: string[]) {
@@ -69,7 +69,7 @@ function rules(v: unknown, at: Path, out: Problem[]) {
 /** Checks a deployment description: the `sapper` section of hardhat.config, or a sapper.json. */
 export function validateDeployment(v: Record<string, unknown>, at: Path, required: boolean): Problem[] {
   const out: Problem[] = [];
-  // "contract" for "contracts" leaves nothing to deploy, so it is an error rather than a key to ignore.
+  // "contract" for "contracts" leaves nothing to deploy, so it is an error where other unknown keys only warn.
   const misnamed = v.contracts === undefined ? Object.keys(v).find((k) => k !== "contracts" && meant(k, ["contracts"])) : undefined;
   if (misnamed) {
     out.push({ path: [...at, misnamed], message: `Unknown key. The contracts to deploy go in "contracts", an array such as [{ "name": "RewardsVault" }].` });

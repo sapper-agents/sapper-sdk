@@ -54,7 +54,7 @@ export interface SapperUserConfig {
   watchTokens?: readonly string[];
   /** The contract the report is about. Defaults to the first one. */
   primary?: string;
-  /** The chain the contracts deploy onto. Defaults to Sapper's home chain; another chain must be one Sapper watches. */
+  /** The chain the contracts deploy onto. Defaults to Sapper's home chain; another chain must be one Sapper covers. */
   chainId?: number;
   /** Exit with an error on a confirmed finding of this severity or higher. Defaults to "high". */
   failOn?: SapperFailOn;
@@ -62,11 +62,11 @@ export interface SapperUserConfig {
   maxPrice?: string | number;
   /** With a token, "budget" (default) or "scan-time". With a payer key, "x402" (default) or "scan-time". */
   payWith?: SapperPayWith;
-  /** The lane a payer key pays on. Defaults to the first lane Sapper offers that the key can pay. */
+  /** The lane a payer key pays on. Defaults to the first lane Sapper offers that the key can pay, other than sapr. */
   lane?: SapperLane;
-  /** Send the one Permit2 approval a lane on Elysium needs from the payer's wallet, then pay. Defaults to false. */
+  /** Send the Permit2 approval a payment on Elysium needs from the payer's wallet, then pay. Defaults to false. */
   approvePermit2?: boolean;
-  /** RPC endpoint for that approval. Defaults to the chain's public endpoint, or SAPPER_RPC_URL. */
+  /** RPC endpoint the Permit2 approval is sent through. Defaults to SAPPER_RPC_URL, else the chain's public endpoint. */
   rpcUrl?: string;
   /** How long to wait for the result. Defaults to 30. */
   timeoutMinutes?: number;

@@ -2,7 +2,7 @@
 
 `npx hardhat sapper` attacks the contracts in your Hardhat project before you deploy them.
 
-The plugin builds your project and sends the compiled contracts to Sapper. Sapper deploys them from a fresh account on a private fork of its home chain (or another chain it watches, with `chainId`), and its Breaker tries to break the rules you declare or move value to an outside account. A staked Checker replays anything it finds from scratch on a fresh fork before you hear about it.
+The plugin builds your project and sends the compiled contracts to Sapper. Sapper deploys them from a fresh account on a private fork of its home chain (or, with `chainId`, another chain it covers), and its Breaker tries to break the rules you declare or move value to an outside account. A staked Checker replays anything it finds from scratch, on a new fork, before you hear about it.
 
 Your terminal shows the outcome and how many confirmed findings there are at each severity, with a link to the run. The details never print: the report is sealed to your disclosure key and opens in the [Sapper console](https://sapperagents.com/dashboard).
 
@@ -34,7 +34,7 @@ Install the tarball, not the folder: `npm install /path/to/sapper-sdk/hardhat` l
 
 ## Quick start
 
-This walks through a check of one contract in a new Hardhat 3 project. Save this one as `contracts/RewardsVault.sol`. It holds staking rewards for its owner to pay out, and it has a bug for Sapper to find:
+Check one contract in a new Hardhat 3 project. Save this as `contracts/RewardsVault.sol`, a vault of staking rewards for its owner to pay out, with a bug for Sapper to find:
 
 ```solidity
 // SPDX-License-Identifier: MIT
@@ -179,7 +179,7 @@ The exit code can gate a CI job. It is 1 only for a finding that should stop the
 
 ## Describing the deployment
 
-The `sapper` section takes the same fields as the `sapper.json` of the Sapper GitHub Action. A `sapper.json` in the project root works too, and `--file` points at another one; it may also set `failOn`. A key the plugin does not read prints a warning naming it, in a JavaScript config too, and `contract` in place of `contracts` is an error.
+The `sapper` section takes the same fields as the Sapper GitHub Action's `sapper.json`. A `sapper.json` in the project root works too, as does another file named with `--file`, and a file can also set `failOn`. A key the plugin does not read prints a warning naming it, in a JavaScript config too, and `contract` in place of `contracts` is an error.
 
 | Field | Meaning |
 |---|---|
@@ -190,24 +190,9 @@ The `sapper` section takes the same fields as the `sapper.json` of the Sapper Gi
 | `primary` | The contract the report is about. Defaults to the first one. |
 | `chainId` | The chain to deploy onto. Defaults to Sapper's home chain; another chain must be one Sapper covers, and any other is refused before anything is built or paid. |
 
-`$RewardsVault` stands for that contract's address on the fork, and `$deployer` for the fresh account that deployed it. Amounts may be written as `10 ether` or `5 gwei` anywhere a number goes.
+`$RewardsVault` stands for that contract's address on the fork, and `$deployer` for the fresh account that deployed it. Amounts can be written as `10 ether` or `5 gwei` anywhere a number goes.
 
-A rule compares two values, each a view call or a constant. `rules` is an array of them, inline or in its file:
-
-```json
-[
-  {
-    "id": "owner-fixed",
-    "description": "The vault stays owned by the account that deployed it",
-    "lhs": { "call": { "target": "$RewardsVault", "fn": "owner() view returns (address)" } },
-    "op": "==",
-    "rhs": { "const": "$deployer" },
-    "severity": "Critical"
-  }
-]
-```
-
-`op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. Each rule reads a contract the check deploys, or `$deployer`, as its target or an argument, so a check tests your code and nothing already live. With no rules, only value moved to the attacking account counts.
+A rule compares two values, each a view call or a constant, as in `sapper.rules.json` in the [Quick start](#quick-start). `op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. Each rule reads a contract the check deploys, or `$deployer`, as its target or an argument, so a check tests your code and nothing already live. With no rules, only value moved to the attacking account counts.
 
 Contracts are built with the `production` build profile, the one Hardhat Ignition deploys with, so the code checked is the code you ship. Pass `--build-profile` to use another.
 
@@ -220,7 +205,7 @@ Contracts are built with the `production` build profile, the one Hardhat Ignitio
 | `payWith` | `--pay-with` | `budget` with a token, `x402` with a key | `scan-time` pays from the scan time of the workspace (token) or the wallet (key). |
 | `lane` | `--lane` | first one offered, other than `sapr` | The lane a payer key pays on: `elysium` or `sapr` today, `base` or `home` when Sapper offers them. |
 | `approvePermit2` | `--approve-permit-2` | `false` | Send the Permit2 approval a run on Elysium needs, then pay. `--approve-permit2` works too, as `--help` says. |
-| `rpcUrl` | | `SAPPER_RPC_URL`, else the chain's public RPC | Endpoint for that approval. |
+| `rpcUrl` | | `SAPPER_RPC_URL`, else the chain's public RPC | RPC endpoint the Permit2 approval is sent through. |
 | `chainId` | `--chain-id` | Sapper's home chain | The chain to deploy onto. |
 | `token` | | `SAPPER_CI_TOKEN` | CI token from the console. Set this or `payerKey`, not both. |
 | `payerKey` | | `SAPPER_PAYER_KEY` | Key of a wallet that pays per run, 64 hex characters with or without `0x`. |
@@ -275,7 +260,7 @@ SAPPER_PAYER_KEY=0x... npx hardhat sapper --pay-with scan-time
     SAPPER_CI_TOKEN: ${{ secrets.SAPPER_CI_TOKEN }}
 ```
 
-On GitHub Actions the run is labelled with the repository, the pull request and a link to the workflow run. Elsewhere it carries the repository, the branch and, when your files match it, the commit, and the task's messages call it a preflight check.
+On GitHub Actions the run is labelled with the repository, the pull request and a link to the workflow run. Elsewhere it carries the repository, the branch and, when your files match it, the commit. Outside a pull request, the task's messages call the run a preflight check.
 
 ## What runs where
 
