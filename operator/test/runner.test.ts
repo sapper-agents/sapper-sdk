@@ -3,6 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseAbi, parseEther, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import pkg from "../package.json" with { type: "json" };
 import { checkerNetAbi, gateAbi } from "../src/abi";
 import { boxKeypair, seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { ERRORS } from "../src/abi";
@@ -540,6 +541,18 @@ const cli = (args: string[], env: Record<string, string> = {}) => {
 };
 const asMe = () => ({ RPC_URL: url, SAPPER_GATE: net.contracts.gate, OPERATOR_KEY: KEYS[ME]!.slice(2), SAPPER_API: "http://127.0.0.1:9" });
 
+test("the npm launcher hands the command to bun, passes its exit code back, and says what it needs without bun", () => {
+  const node = Bun.which("node");
+  if (!node) throw new Error("This test starts the launcher with node; put node on PATH.");
+  const launch = (args: string[], env: Record<string, string> = {}) => {
+    const p = Bun.spawnSync([node, new URL("../bin/sapper-operator.mjs", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env } });
+    return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString().trim() };
+  };
+  expect(launch(["--version"])).toMatchObject({ code: 0, out: `${pkg.version}\n` });
+  expect(launch(["frobnicate"])).toMatchObject({ code: 1, err: 'Unknown command "frobnicate". Run sapper-operator --help.' });
+  expect(launch(["--version"], { BUN: "/nonexistent/bun" })).toMatchObject({ code: 1, out: "", err: "sapper-operator runs on Bun 1.3 or later: https://bun.sh" });
+});
+
 test("one runner per state file: a second refuses in one line, and a dead runner's lock is taken over", async () => {
   const state = stateFile();
   const first = Bun.spawn(["bun", new URL("../src/cli.ts", import.meta.url).pathname, "checker", "run", "--state", state], { env: { PATH: process.env.PATH ?? "", ...asMe() }, stdout: "pipe", stderr: "pipe" });
@@ -621,7 +634,7 @@ test("a bundle with no archive endpoint for its chain, or one that lacks its blo
 }, 60_000);
 
 test("the CLI checks the command before any setting, names OPERATOR_KEY without echoing it, and prints whole tokens", async () => {
-  expect(cli(["--version"])).toMatchObject({ code: 0, out: "0.1.0\n" });
+  expect(cli(["--version"])).toMatchObject({ code: 0, out: `${pkg.version}\n` });
   expect(cli(["checker", "stake", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("Stakes <amount> whole tokens") });
   expect(cli(["help", "breaker"])).toMatchObject({ code: 0, out: expect.stringContaining("sapper-operator breaker claim") });
   expect(cli(["checker", "frobnicate"])).toMatchObject({ code: 1, err: 'Unknown command "checker frobnicate". Run sapper-operator checker --help.' });
