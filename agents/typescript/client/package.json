@@ -13,7 +13,8 @@
     "./openai-agents": {
       "types": "./dist/openai-agents.d.ts",
       "default": "./dist/openai-agents.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
