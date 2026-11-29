@@ -64,7 +64,7 @@ npm install viem /path/to/sapper-sdk/agents/typescript/client/sapper-agents-clie
 | --- | --- | --- |
 | `SAPPER_PRIVATE_KEY` | unset | Key of the wallet that controls your contracts and pays for scans, 64 hex characters with or without `0x`. Without it the scan action is not offered. |
 | `SAPPER_API_URL` | `https://api.sapperagents.com` | An https URL; plain http only on `localhost` or `127.0.0.1` |
-| `SAPPER_CHAIN_ID` | the chain Sapper settles on | Chain checked by default, one of the chains Sapper covers |
+| `SAPPER_CHAIN_ID` | the chain Sapper settles on | Chain checked by default, one of the chains Sapper covers. The plugin checks it against Sapper's chain list when the agent starts. |
 | `SAPPER_MAX_PRICE` | `25` | Highest price paid for one scan, whatever the lane, in US dollars from 0.01 to 1,000 |
 | `SAPPER_LANE` | the first lane the wallet can sign, other than `sapr` | `elysium` (USDC on Elysium) or `sapr` ($SAPR on Elysium), the two lanes Sapper offers today; `base` and `home` pay when Sapper's offer includes them |
 | `SAPPER_APPROVE_PERMIT2` | `false` | `true` or `false`. With `true` the agent sends the Permit2 approval a payment on Elysium needs, for its exact amount. With `false` the agent reports the transaction, and nothing is charged |

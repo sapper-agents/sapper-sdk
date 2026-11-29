@@ -83,6 +83,7 @@ test("the price cap is in US dollars, and the scan names the lane it paid", asyn
 test("a bad setting stops the agent at startup with the setting's name, and the provider never throws", async () => {
   for (const [key, value, said] of [
     ["SAPPER_CHAIN_ID", "elysium", 'SAPPER_CHAIN_ID must be a chain id such as 99901, got "elysium".'],
+    ["SAPPER_CHAIN_ID", "10", 'SAPPER_CHAIN_ID must be a chain Sapper covers, got "10". It covers Elysium (99901), Robinhood Chain (4663), Base (8453), Arbitrum One (42161) and Ethereum (1).'],
     ["SAPPER_LANE", "usdt", 'SAPPER_LANE must be one of base, elysium, sapr, home, got "usdt".'],
     ["SAPPER_MAX_PRICE", "twenty", 'SAPPER_MAX_PRICE must be an amount in US dollars from 0.01 to 1,000, such as 25, got "twenty".'],
     ["SAPPER_MAX_PRICE", "0", 'got "0".'],
@@ -102,9 +103,12 @@ test("a bad setting stops the agent at startup with the setting's name, and the 
     expect(err.message).not.toContain("SECRETRPCKEY444");
     if (key === "SAPPER_PRIVATE_KEY") expect(err.message).not.toContain(BigInt(value!).toString());
   }
-  for (const [key, value] of [["SAPPER_APPROVE_PERMIT2", "TRUE"], ["SAPPER_APPROVE_PERMIT2", "False"], ["SAPPER_API_URL", "http://127.0.0.1:8800"], ["SAPPER_MAX_PRICE", "$30"], ["SAPPER_PRIVATE_KEY", vectors.privateKey.slice(2)]]) {
+  for (const [key, value] of [["SAPPER_CHAIN_ID", "4663"], ["SAPPER_APPROVE_PERMIT2", "TRUE"], ["SAPPER_APPROVE_PERMIT2", "False"], ["SAPPER_API_URL", "http://127.0.0.1:8800"], ["SAPPER_MAX_PRICE", "$30"], ["SAPPER_PRIVATE_KEY", vectors.privateKey.slice(2)]]) {
     await agent(fakeApi(), { [key!]: value! });
   }
+  // While the chain list does not answer, the agent starts.
+  const listless = await agent(fakeApi({ answers: { "/chains": () => new Response("Bad gateway", { status: 502 }) } }), { SAPPER_CHAIN_ID: "10" });
+  expect(listless.runtime.plugins.some((p) => p.name === "sapper")).toBe(true);
   // A setting changed to a bad value after startup leaves the context without Sapper's status.
   const { runtime, message } = await agent(fakeApi());
   runtime.setSetting("SAPPER_LANE", "usdt");

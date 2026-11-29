@@ -69,6 +69,16 @@ function settings(runtime: IAgentRuntime) {
   return { apiUrl, rpcUrl, lane: lane as LaneKind | undefined, approve: approve === "true", maxPrice: cap, chainId: chainIdSetting(runtime, "SAPPER_CHAIN_ID"), rpcChainId: chainIdSetting(runtime, "SAPPER_RPC_CHAIN_ID") ?? 99901, key };
 }
 
+// SAPPER_CHAIN_ID against the chains Sapper's API lists. While the list does not answer, the client refuses an
+// uncovered chain at the first status check instead.
+async function coveredChain(runtime: IAgentRuntime, chainId: number) {
+  const chains = (await sapperClient(runtime).home().catch(() => null))?.chains;
+  if (!chains?.length || chains.some((c) => c.id === chainId)) return;
+  const named = chains.map((c) => `${c.name} (${c.id})`);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : named[0];
+  throw new SapperError("unsupported_chain", `SAPPER_CHAIN_ID must be a chain Sapper covers, got "${setting(runtime, "SAPPER_CHAIN_ID")}". It covers ${list}.`);
+}
+
 const clients = new WeakMap<IAgentRuntime, SapperClient>();
 export function sapperClient(runtime: IAgentRuntime) {
   let client = clients.get(runtime);
@@ -231,7 +241,10 @@ export const sapperPlugin: Plugin = {
     SAPPER_RPC_CHAIN_ID: null,
     SAPPER_PRIVATE_KEY: null,
   },
-  init: (_config, runtime) => void settings(runtime),
+  init: async (_config, runtime) => {
+    const { chainId } = settings(runtime);
+    if (chainId !== undefined) await coveredChain(runtime, chainId);
+  },
   actions: [checkContractStatus, scanContract, getScanResult],
   providers: [watchStatusProvider],
 };
