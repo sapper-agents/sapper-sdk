@@ -60,6 +60,27 @@ export function signerFromWalletProvider(wallet: EvmWalletProvider): SapperSigne
 /** Client options, with `maxPrice` in US dollars, from 0.01 to 1,000: the most one scan may cost, whatever the lane. Default 25. */
 export type SapperProviderOptions = Omit<SapperClientOptions, "maxPrice"> & { maxPrice?: number; client?: SapperClient };
 
+const CLIENT_OPTIONS = ["apiUrl", "chainId", "maxPrice", "lane", "fetch"] as const;
+const shown = (v: unknown) => (typeof v === "bigint" ? `${v}n` : typeof v === "function" ? "a function" : JSON.stringify(v) ?? String(v));
+const and = (items: readonly string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? ""));
+
+// Checked as the provider is made, for JavaScript callers too, so a typo stops the agent when it starts.
+function checked<T extends object>(options: unknown, name: string, known: readonly string[]): T {
+  if (options === undefined) return {} as T;
+  if (typeof options !== "object" || options === null || Array.isArray(options)) throw new SapperError("invalid_option", `${name} takes an object of options, such as { maxPrice: 30 }, not ${shown(options)}.`);
+  const unknown = Object.keys(options).filter((k) => !known.includes(k));
+  if (unknown.length) throw new SapperError("invalid_option", `${name} does not take ${and(unknown)}. Its options are ${and(known)}.`);
+  const o = options as Record<string, unknown>;
+  if (o.approve !== undefined && typeof o.approve !== "boolean") throw new SapperError("invalid_option", `approve is true or false, not ${shown(o.approve)}.`);
+  if (o.client !== undefined) {
+    const c = o.client as Partial<SapperClient> | null;
+    if (typeof c !== "object" || c === null || typeof c.status !== "function" || typeof c.scan !== "function") throw new SapperError("invalid_option", `client is a SapperClient from @sapper-agents/client, not ${shown(o.client)}.`);
+    const alongside = CLIENT_OPTIONS.filter((k) => o[k] !== undefined);
+    if (alongside.length) throw new SapperError("invalid_option", `${name} takes either a client or ${and(CLIENT_OPTIONS)}, not both. Pass ${and(alongside)} to new SapperClient({ ... }) and give ${name} that client, or leave client out.`);
+  }
+  return options as T;
+}
+
 function clientFor(options: SapperProviderOptions) {
   if (options.client) return options.client;
   const { maxPrice, client: _client, ...rest } = options;
@@ -92,7 +113,7 @@ export class SapperActionProvider extends ActionProvider<EvmWalletProvider> {
    */
   constructor(options: SapperProviderOptions & { approve?: boolean } = {}) {
     super("sapper", []);
-    const { approve, ...client } = options;
+    const { approve, ...client } = checked<SapperProviderOptions & { approve?: boolean }>(options, "sapperActionProvider", [...CLIENT_OPTIONS, "approve", "client"]);
     this.client = clientFor(client);
     this.approve = approve ?? false;
   }
@@ -119,5 +140,5 @@ export const sapperActionProvider = (options?: SapperProviderOptions & { approve
 
 /** Opens a scan report with the AgentKit wallet that bought it. Call it from your code; the report never goes to the model. */
 export async function openReport(walletProvider: EvmWalletProvider, order: string, options: SapperProviderOptions = {}): Promise<ScanReport> {
-  return clientFor(options).openReport(order, signerFromWalletProvider(walletProvider));
+  return clientFor(checked(options, "openReport", [...CLIENT_OPTIONS, "client"])).openReport(order, signerFromWalletProvider(walletProvider));
 }

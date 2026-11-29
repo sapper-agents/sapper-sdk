@@ -120,6 +120,24 @@ test("the provider refuses an option it does not take when it is made, and maxPr
   expect(out).toBe("Sapper: A scan costs $25 (25 USDG on Robinhood Chain), above this client's limit of $24.99. Nothing was signed.");
 });
 
+test("an option it does not know, a wrong type or a client beside client options is refused when the provider is made", async () => {
+  const client = new SapperClient({ apiUrl: "https://api.test" });
+  for (const [options, said] of [
+    [{ maxprice: 30 }, "sapperActionProvider does not take maxprice. Its options are apiUrl, chainId, maxPrice, lane, fetch, approve and client."],
+    [{ approve: "true" }, 'approve is true or false, not "true".'],
+    [{ approve: 1 }, "approve is true or false, not 1."],
+    [{ fetch: "https://api.test" }, 'fetch is a function that works like globalThis.fetch, not "https://api.test".'],
+    [{ client: { apiUrl: "https://api.test" } }, 'client is a SapperClient from @sapper-agents/client, not {"apiUrl":"https://api.test"}.'],
+    [{ client, apiUrl: "https://api.test" }, "sapperActionProvider takes either a client or apiUrl, chainId, maxPrice, lane and fetch, not both. Pass apiUrl to new SapperClient({ ... }) and give sapperActionProvider that client, or leave client out."],
+    [{ client, maxPrice: 30, lane: "elysium" }, "Pass maxPrice and lane to new SapperClient({ ... })"],
+    ["https://api.test", 'sapperActionProvider takes an object of options, such as { maxPrice: 30 }, not "https://api.test".'],
+  ] as const) {
+    expect(() => sapperActionProvider(options as never)).toThrow(expect.objectContaining({ code: "invalid_option", message: expect.stringContaining(said) }));
+  }
+  expect(sapperActionProvider({ client, approve: true })).toMatchObject({ client, approve: true });
+  await expect(openReport(wallet, crypto.randomUUID(), { client, apiUrl: "https://api.test" })).rejects.toMatchObject({ code: "invalid_option", message: expect.stringContaining("openReport takes either a client") });
+});
+
 test("an approval through a wallet whose RPC fails comes back as words that never quote the RPC URL", async () => {
   const SECRET = "SECRETRPCKEY444";
   const api = fakeApi({ chainId: 99901, controllers: { [VAULT]: account.address } });
