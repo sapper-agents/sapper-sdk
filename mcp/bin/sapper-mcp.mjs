@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -12,7 +13,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { chainIdOf, chainName, checkApproval, costOf, laneText, pickLane, readOffer, signPayment } from "../lib/pay.mjs";
 import { cleanRules } from "../lib/rules.mjs";
 
-const VERSION = "0.2.0";
+const { version: VERSION } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 // Public endpoints for the one transaction a Permit2 lane may need first: the payer's approval of Permit2.
 const RPC = { 99901: "https://rpc.elysium.kinetiq.xyz", 4663: "https://rpc.mainnet.chain.robinhood.com", 8453: "https://base-rpc.publicnode.com" };
 // Must match the message the Sapper console signs; a different message derives a different key.
