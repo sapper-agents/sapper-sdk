@@ -55,14 +55,10 @@
     "viem": "^2.58.0"
   },
   "peerDependencies": {
-    "@openai/agents": ">=0.22.0",
-    "zod": "^4.0.0"
+    "@openai/agents": ">=0.22.0"
   },
   "peerDependenciesMeta": {
     "@openai/agents": {
-      "optional": true
-    },
-    "zod": {
       "optional": true
     }
   },
