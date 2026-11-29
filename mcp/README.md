@@ -44,13 +44,15 @@ From a clone, use `npx /path/to/sapper-sdk/mcp` wherever this README says `npx @
 }
 ```
 
-From a clone, the args are `["-y", "/path/to/sapper-sdk/mcp"]`.
+To run a tarball you packed, name it with `--package`, and the command after it: `"args": ["-y", "--package", "/path/to/sapper-agents-mcp-0.2.1.tgz", "sapper-mcp"]`. From a clone, the args are `["-y", "/path/to/sapper-sdk/mcp"]`.
+
+The server connects to Sapper's hosted one when it starts, at `https://api.sapperagents.com/mcp` or the `--url` you give, so Sapper's API has to be reachable then. If it is not, the server prints why on stderr and exits with 1; start it again once the API answers. `--url` takes https, or plain http on `localhost` or `127.0.0.1`.
 
 The local server forwards every tool to the hosted one:
 
 | Tool | What it does | Cost |
 | --- | --- | --- |
-| `sapper_status` | Whether Sapper watches a contract, its bounty pot, confirmed and settled findings, last scan | Free |
+| `sapper_status` | Whether Sapper watches a contract, its bounty pot, confirmed and settled findings, last scan. A chain Sapper does not cover is refused, with the chains it covers | Free |
 | `sapper_quote` | Price of a one-off scan and the ways to pay | Free |
 | `sapper_scan_challenge` | The message the contract's owner signs for a one-off scan | Free |
 | `sapper_scan` | Buys a one-off scan of a contract you control, paid over x402 or with scan time | The quoted price |
@@ -59,7 +61,7 @@ The local server forwards every tool to the hosted one:
 
 ## Buy a one-off scan
 
-A scan runs only for a contract whose owner, admin or default admin signs for it. Set `SAPPER_KEY` to that wallet's private key, 64 hex characters with or without `0x`. It stays on your machine; only signatures leave it. The helper checks the command, its arguments and `SAPPER_KEY` before it connects to anything.
+A scan runs only for a contract whose owner, admin or default admin signs for it. Set `SAPPER_KEY` to that wallet's private key, 64 hex characters with or without `0x`. It stays on your machine; only signatures leave it. The helper checks the command, its arguments and `SAPPER_KEY` before it connects to anything, and refuses an argument or option the command does not take. Errors are one line: a server's HTML error page is named by its title, never printed.
 
 ```sh
 export SAPPER_KEY=0x...
@@ -70,14 +72,14 @@ npx @sapper-agents/mcp open <order> --out report.json
 
 The report holds the reproduction, the measured impact and a suggested patch. Only your key opens it.
 
-`sapper_quote` lists the ways to pay, in Sapper's order. The helper pays with the first one it can sign, or the one `--lane` names. $SAPR pays only when you name it:
+`sapper_quote` lists the ways to pay, in Sapper's order. The helper pays with the first one it can sign, or the one `--lane` names. Sapper offers two lanes today, both on Elysium: USDC, and $SAPR at the quote in the offer, which pays only when you name it. The helper also pays on Base, or on the home chain's own lane, when the offer includes them:
 
 | `--lane` | Pays with | Signed as |
 | --- | --- | --- |
-| `base` | USDC on Base | an EIP-3009 authorization |
 | `elysium` | USDC on Elysium | a Permit2 signature |
 | `sapr` | $SAPR on Elysium, at the quote in the offer | a Permit2 signature |
-| `home` | the home chain's own asset, where it supports EIP-3009 | an EIP-3009 authorization |
+| `base` | USDC on Base, when Sapper offers it | an EIP-3009 authorization |
+| `home` | the home chain's own asset, when Sapper offers it and the asset supports EIP-3009 | an EIP-3009 authorization |
 | `scan-time` | scan time accrued from holding $SAPR | no payment |
 
 `prepare` and `scan` refuse a lane that costs more than `--max-price`, before anything is signed. It is in US dollars, above 0 and at most 1,000, and $25 unless you set it. On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most.
