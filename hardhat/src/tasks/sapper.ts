@@ -58,7 +58,8 @@ async function covered(apiUrl: string, chainId: number) {
     return;
   }
   if (!Array.isArray(chains) || !chains.length || chains.some((c) => c.id === chainId)) return;
-  throw fail(`Sapper does not cover chain ${chainId}. Deploy onto one of the chains it covers: ${chains.map((c) => `${c.name} (${c.id})`).join(", ")}.`);
+  const named = chains.map((c) => `${c.name} (${c.id})`);
+  throw fail(`Sapper does not cover chain ${chainId}. Deploy onto one of the chains it covers: ${named.length > 1 ? `${named.slice(0, -1).join(", ")} or ${named.at(-1)}` : named[0]}.`);
 }
 
 async function secret(variable: ResolvedConfigurationVariable | undefined, fallback: string | undefined, missing: unknown[]) {
