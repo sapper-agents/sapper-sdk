@@ -5,7 +5,7 @@ import { z } from "zod";
 import pkg from "../package.json" with { type: "json" };
 import { sapperApi, scopesText } from "./api";
 import { breaker, checkBundle } from "./breaker";
-import { chainName, explain, nativeSymbol, operatorKey, sapperOn, tokens, tokensUp } from "./chain";
+import { chainName, explain, gateOn, nativeSymbol, operatorKey, rpcChainId, sapperOn, tokens, tokensUp } from "./chain";
 import { checker } from "./checker";
 import { bundle as bundleSchema, SEVERITIES, type Severity } from "./replay";
 
@@ -40,7 +40,7 @@ Run sapper-operator <command> --help for one command, and --version for the vers
 const KEY = "Needs OPERATOR_KEY and RPC_URL.";
 const HELP: Record<string, string> = {
   info: "sapper-operator info\n\nPrints the operator network's terms from Sapper's API (SAPPER_API), with Sapper's contracts, the stake token and the bonds read from the settlement gate on RPC_URL's chain. Needs RPC_URL, and SAPPER_GATE on a chain this kit has no record of.",
-  scopes: "sapper-operator scopes\n\nLists the contracts their owners opened to the operator network, with their rules, from Sapper's API (SAPPER_API). Prints JSON when its output is not a terminal.",
+  scopes: "sapper-operator scopes\n\nLists the contracts their owners opened to the operator network, with their rules, from Sapper's API (SAPPER_API). Prints JSON when its output is not a terminal. With RPC_URL set, it needs SAPPER_GATE on a chain this kit has no record of, as info does.",
   "checker stake": `sapper-operator checker stake <amount>\n\nStakes <amount> whole tokens, for example 1000000 for 1,000,000 $SAPR, into the Checker pool. sapper-operator info shows the minimum. Checks the key's balance and the minimum stake first, then approves exactly that amount. ${KEY}`,
   "checker run": `sapper-operator checker run [--state sapper-checker.json] [--from-block n]\n\nWatches for the rounds and dispute votes this key is drawn for, replays each on a fresh fork, commits and reveals. --state is where salts wait between commit and reveal, one runner per file. --from-block is where a new state file starts looking. ${KEY} It also reads SAPPER_API and the archive endpoints.`,
   "checker status": `sapper-operator checker status\n\nPrints this key's stake, stake waiting to leave, strikes, whether it can be drawn, and payments not yet collected. ${KEY}`,
@@ -150,6 +150,8 @@ async function main() {
 
   const api = sapperApi(process.env.SAPPER_API ? url("SAPPER_API", process.env.SAPPER_API) : undefined);
   if (role === "scopes") {
+    // The list needs only the API, but with RPC_URL set a chain this kit has no record of is refused, as info refuses it.
+    if (process.env.RPC_URL) gateOn(await rpcChainId(url("RPC_URL", process.env.RPC_URL)), gateSetting(values.gate));
     const scopes = await api.scopes();
     return console.log(process.stdout.isTTY ? scopesText(scopes) : json(scopes));
   }

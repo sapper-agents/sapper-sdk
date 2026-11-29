@@ -193,7 +193,12 @@ test("the contracts and bonds come from the gate on chain, and a chain without a
   });
   const other = await startAnvil(["--chain-id", "31337"]);
   try {
-    await expect(checker({ rpc: other.url, key: KEYS[ME]!, api, log: quiet })).rejects.toThrow("This kit has no record of Sapper's contracts on chain 31337. Pass the settlement gate's address there (SAPPER_GATE or --gate) to use them.");
+    const refused = "This kit has no record of Sapper's contracts on chain 31337. Pass the settlement gate's address there (SAPPER_GATE or --gate) to use them.";
+    await expect(checker({ rpc: other.url, key: KEYS[ME]!, api, log: quiet })).rejects.toThrow(refused);
+    const network = (path: string) => (path === "/operators" ? Response.json(net) : path === "/operators/scopes" ? Response.json({ scopes: [] }) : new Response("404 Not Found", { status: 404 }));
+    for (const command of ["info", "scopes"]) expect(await standIn(network, [command], { RPC_URL: other.url })).toEqual({ code: 1, out: "", err: refused });
+    expect(await standIn(network, ["scopes"], { RPC_URL: other.url, SAPPER_GATE: net.contracts.gate })).toMatchObject({ code: 0, out: "[]\n" });
+    expect(await standIn(network, ["scopes"], { RPC_URL: url })).toMatchObject({ code: 0, out: "[]\n" });
   } finally {
     other.proc.kill();
   }

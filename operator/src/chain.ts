@@ -123,13 +123,20 @@ export type Contracts = {
   bonds: Record<Severity, bigint>;
 };
 
-// The chain RPC_URL serves and Sapper's contracts on it. `gate` overrides the recorded one; a chain without a record
-// needs it.
-export async function sapperOn(rpc: string, gate?: Address) {
-  const failed = (err: unknown) => (isRevert(err) ? err : unreachable("RPC_URL", rpc, err));
-  const chainId = await createPublicClient({ transport: http(rpc, { timeout: 30_000 }) }).getChainId().catch((err) => Promise.reject(failed(err)));
+export const rpcChainId = (rpc: string) => createPublicClient({ transport: http(rpc, { timeout: 30_000 }) }).getChainId().catch((err) => Promise.reject(unreachable("RPC_URL", rpc, err)));
+
+// The settlement gate on a chain: `gate` overrides the recorded one, and a chain without a record needs it.
+export function gateOn(chainId: number, gate?: Address) {
   const at = (gate ?? GATES[chainId])?.toLowerCase() as Address | undefined;
   if (!at) throw new Error(`This kit has no record of Sapper's contracts on chain ${chainId}. Pass the settlement gate's address there (SAPPER_GATE or --gate) to use them.`);
+  return at;
+}
+
+// The chain RPC_URL serves and Sapper's contracts on it.
+export async function sapperOn(rpc: string, gate?: Address) {
+  const failed = (err: unknown) => (isRevert(err) ? err : unreachable("RPC_URL", rpc, err));
+  const chainId = await rpcChainId(rpc);
+  const at = gateOn(chainId, gate);
   const where = chainName(chainId);
   const named = gate ? `SAPPER_GATE (${at})` : `The settlement gate this kit records, ${at},`;
   const chain = { id: chainId, name: where, nativeCurrency: { name: nativeSymbol(chainId), symbol: nativeSymbol(chainId), decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as const;
