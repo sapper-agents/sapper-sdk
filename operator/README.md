@@ -4,7 +4,9 @@ Run a Sapper Checker, or claim findings as a Breaker operator. You put $SAPR at 
 
 **What you can lose.** A Checker that votes against the majority, or does not vote, loses 10% of its stake; three such losses remove the key. A Breaker whose claim fails replay loses its bond and 10% of its stake. Staking pays nothing by itself: payment follows findings you helped prove.
 
-Outside operators join when the operator network opens, and [sapperagents.com/status](https://sapperagents.com/status) shows what runs today. They work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
+Outside operators join when the operator network opens. It is not open yet: Sapper's settlement gate on Elysium names no operator registry, and `sapper-operator scopes` lists no contracts. Until it opens, registering and claiming stop with that reason, and `breaker check` still replays a bundle on your machine the way the Checkers will. [sapperagents.com/status](https://sapperagents.com/status) shows what runs today.
+
+Once it opens, outside operators work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
 
 The kit holds the replay engine every Checker runs (the same engine and formats as [sapper-replay](https://github.com/sapper-agents/sapper-replay)), a runner that commits and reveals for you, and a claim client for Breakers.
 
@@ -12,7 +14,7 @@ The kit holds the replay engine every Checker runs (the same engine and formats 
 
 - [Bun](https://bun.sh) 1.3 or later.
 - [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the kit refuses any other `anvil`. If another one comes first on your `PATH`, set `ANVIL_BIN` to the 1.8.1 binary.
-- An RPC endpoint for Sapper's home chain, Elysium (chain 99901), and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
+- An RPC endpoint for Sapper's home chain, Elysium (chain 99901), such as its public one, `https://rpc.elysium.kinetiq.xyz`, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
 - A funded key: HYPE for gas on Elysium and $SAPR for the stake.
 
 Install the kit with Bun:
@@ -36,24 +38,25 @@ Or skip the link and run it from the folder: `bun run src/cli.ts <command>`.
 Then set:
 
 ```sh
-export OPERATOR_KEY=0x...                 # the key that holds your stake, 64 hex characters, 0x optional
-export RPC_URL=https://...                # the home chain
-export ARCHIVE_RPC_URL_999=https://...    # past state on HyperEVM, one variable per chain id
-export ARCHIVE_RPC_URL=https://...        # optional: chains without their own variable
+export OPERATOR_KEY=0x...                           # the key that holds your stake, 64 hex characters, 0x optional
+export RPC_URL=https://rpc.elysium.kinetiq.xyz      # Elysium, Sapper's home chain
+export ARCHIVE_RPC_URL_8453=https://...             # past state on Base, one variable per chain id
+export ARCHIVE_RPC_URL=https://...                  # optional: chains without their own variable
 ```
 
-A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `ARCHIVE_RPC_URL`, then `RPC_URL`. It refuses an endpoint that serves another chain, so a missing variable shows up as an error and never as a different result. In code, pass `archiveRpcs: { 999: "https://..." }` and `archiveRpc`.
+A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `ARCHIVE_RPC_URL`, then `RPC_URL`. It refuses an endpoint that serves another chain, so a missing variable shows up as an error and never as a different result. In code, pass `archiveRpcs: { 8453: "https://..." }` and `archiveRpc`.
 
-`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses. It reads the terms from Sapper's API (`SAPPER_API`) and the contracts from `RPC_URL`'s chain, so it needs both. `sapper-operator <command> --help` explains one command, and `--version` prints the version.
+`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses. It reads the terms from Sapper's API (`SAPPER_API`) and the contracts from `RPC_URL`'s chain, so it needs both. A read from the API that meets a 502 or 503 is sent once more. `sapper-operator <command> --help` explains one command, and `--version` prints the version, with or without Bun.
 
-Amounts go in and come out in whole tokens, with the token's symbol: `checker stake 1000` stakes 1,000 $SAPR, and `status` prints `"stake": "1,000 $SAPR"`. Dates print in UTC, and the runner starts each log line with the time.
+Amounts go in and come out in whole tokens, with the token's symbol: `checker stake 1000000` stakes 1,000,000 $SAPR, and `status` prints `"stake": "1,000,000 $SAPR"`. `info` rounds the minimum stake and the bonds up to two decimals, so a stake of the amount it shows meets them. Gas amounts in errors carry the chain's own token, HYPE on Elysium. Dates print in UTC, and the runner starts each log line with the time.
 
 The kit sends transactions only to Sapper's contracts as the chain records them. It starts from the settlement gate in Sapper's deployment records for `RPC_URL`'s chain and reads the Checker network, the operator registry, the bounty pot, the stake token and the bonds from it; Sapper's API only lists the work. On a chain without a record, set `SAPPER_GATE` (or pass `--gate`, or `gate` in code) to the gate's address, and the kit refuses to start until you do.
 
 ## Run a Checker
 
 ```sh
-sapper-operator checker stake 1000   # 1,000 $SAPR; at least the minimum stake that info shows
+sapper-operator info                    # "minStake": "1,000,000 $SAPR" today
+sapper-operator checker stake 1000000   # 1,000,000 $SAPR: at least the minimum stake that info shows
 sapper-operator checker run
 ```
 
@@ -101,11 +104,13 @@ To leave, run `sapper-operator checker leave`. It starts the exit cooldown on yo
 sapper-operator breaker agent                       # mint an ERC-8004 agent for your key, if you have none
 sapper-operator breaker register --agent <id>       # stakes the minimum unless you pass --stake
 sapper-operator scopes                              # contracts open to the operator network, with their rules
-sapper-operator breaker check --bundle bundle.json  # replay it yourself first
+sapper-operator breaker check --bundle bundle.json  # replay it yourself first; needs no key
 sapper-operator breaker claim --bundle bundle.json --title "..." --summary "..."
 sapper-operator breaker status <findingId>
 sapper-operator breaker withdraw                    # bounty payments and returned bonds
 ```
+
+`breaker check` needs no key and no operator registry, so it works before the network opens: only an endpoint with the bundle's block and Sapper's API. It replays the bundle with the contract's listed rules and rates it with the public rubric. A contract that is not open is replayed with the built-in rule alone, and the result says `"open": false`. On a terminal, `scopes` says when no contract is open; piped, it prints JSON.
 
 `claim` replays your bundle against the contract's listed rules, rates it with the public rubric, posts the bond for that severity, files the bundle encrypted to Sapper, submits the claim from your key and, one block later, makes the Checker draw. Pass `--severity` to claim a lower severity than the rubric gives.
 
@@ -169,7 +174,7 @@ const check = await operator.preflight(bundle);   // with the contract's listed 
 if (check.confirmed) await operator.claim(bundle, { title: "...", summary: "...", severity: check.severity });
 ```
 
-`preflight` replays the bundle with the rules and watch tokens Sapper lists for its contract and chain, the inputs every Checker replays it with, and refuses a contract that is not open to the operator network.
+`preflight` replays the bundle with the rules and watch tokens Sapper lists for its contract and chain, the inputs every Checker replays it with, and refuses a contract that is not open to the operator network. `checkBundle({ rpc, archiveRpcs, api }, bundle)` replays without a key or the operator registry, as `breaker check` does.
 
 The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, `resultHash`, `rate`, `rootCause`, `ballot`, `commitmentOf`, `voteCommitmentOf`.
 
