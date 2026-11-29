@@ -82,7 +82,7 @@
       },
       "SAPPER_MAX_PRICE": {
         "type": "string",
-        "description": "Highest price the agent pays for one scan, in US dollars, whatever the lane.",
+        "description": "Highest price the agent pays for one scan, in US dollars from 0.01 to 1,000, whatever the lane.",
         "required": false,
         "default": "25"
       },
@@ -93,13 +93,13 @@
       },
       "SAPPER_APPROVE_PERMIT2": {
         "type": "boolean",
-        "description": "Let the agent send the one Permit2 approval a lane on Elysium may need, for the exact amount. Off by default: the agent reports the transaction instead.",
+        "description": "Let the agent send the Permit2 approval a payment on Elysium needs, for its exact amount. Off by default: the agent reports the transaction, and nothing is charged.",
         "required": false,
         "default": false
       },
       "SAPPER_RPC_URL": {
         "type": "string",
-        "description": "RPC endpoint for that approval. Elysium's public endpoint is used when unset.",
+        "description": "RPC endpoint the Permit2 approval is sent through. Elysium's public endpoint when unset.",
         "required": false
       },
       "SAPPER_RPC_CHAIN_ID": {

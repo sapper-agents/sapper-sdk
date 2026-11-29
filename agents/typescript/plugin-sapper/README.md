@@ -30,7 +30,7 @@ const runtime = new AgentRuntime({
 await runtime.initialize();
 ```
 
-A character file can name the plugin instead, as `"plugins": ["@sapper-agents/plugin-sapper"]`, but only a host that resolves plugins by name loads it from there. `AgentRuntime` on its own does not.
+A host that resolves plugins by name can also load it from a character file's `"plugins": ["@sapper-agents/plugin-sapper"]`. `AgentRuntime` on its own does not.
 
 ### From a clone
 
@@ -67,12 +67,12 @@ npm install viem /path/to/sapper-sdk/agents/typescript/client/sapper-agents-clie
 | `SAPPER_CHAIN_ID` | the chain Sapper settles on | Chain checked by default, one of the chains Sapper covers |
 | `SAPPER_MAX_PRICE` | `25` | Highest price paid for one scan, whatever the lane, in US dollars from 0.01 to 1,000 |
 | `SAPPER_LANE` | the first lane the wallet can sign, other than `sapr` | `elysium` (USDC on Elysium) or `sapr` ($SAPR on Elysium), the two lanes Sapper offers today; `base` and `home` pay when Sapper's offer includes them |
-| `SAPPER_APPROVE_PERMIT2` | `false` | `true` or `false`. With `true` the agent sends the Permit2 approval a payment on Elysium needs, for its exact amount. With `false` the agent reports the transaction and charges nothing |
+| `SAPPER_APPROVE_PERMIT2` | `false` | `true` or `false`. With `true` the agent sends the Permit2 approval a payment on Elysium needs, for its exact amount. With `false` the agent reports the transaction, and nothing is charged |
 | `SAPPER_RPC_URL`, `SAPPER_RPC_CHAIN_ID` | Elysium's public RPC, `99901` | Where that approval is sent: an http or https URL, and the chain it serves |
 
 The plugin checks these when the agent starts, and a bad value stops it there with the setting's name; no message repeats the key or an RPC URL. Put the key in the character's `secrets`. It stays in the agent's process; only signatures leave it. The plugin reads `SAPPER_PRIVATE_KEY` only, never another plugin's key, so paying is something you turn on.
 
-The scan action's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, it refuses a contract Sapper already watches and any price above the limit. An action never throws: any failure, a missing address included, comes back as text that starts with "Sapper:". A chain Sapper does not cover comes back as that, with the chains it covers.
+The scan action's description tells the model to scan only contracts its wallet controls and to use the status check for everything else. Before signing, it refuses a contract Sapper already watches and any price above the limit. An action never throws: any failure, a missing address included, comes back as text that starts with "Sapper:", and a chain Sapper does not cover comes back with the chains it covers.
 
 ## Reports
 
@@ -89,4 +89,6 @@ export async function openSapperReport(runtime: IAgentRuntime, orderId: string) 
 }
 ```
 
-Requires `@elizaos/core` 2.x and Node 24. Sapper can miss bugs and does not replace an audit. See [the documentation](https://sapperagents.com/docs).
+## Limits
+
+Sapper can miss bugs and does not replace an audit. A scan covers what a block-pinned fork of the contract's chain can reproduce. See [the documentation](https://sapperagents.com/docs).
