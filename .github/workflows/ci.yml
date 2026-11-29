@@ -29,11 +29,28 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.3.14
+      - name: agentkit and the plugin take the client in this repository
+        run: |
+          client=$(node -p 'require("./client/package.json").version')
+          for p in agentkit plugin-sapper; do
+            range=$(node -p "require('./$p/package.json').dependencies['@sapper-agents/client']")
+            npx -y semver@7.8.6 -r "$range" "$client" > /dev/null || { echo "$p takes @sapper-agents/client $range, which leaves out $client, the version here."; exit 1; }
+          done
       - run: npm ci
       - run: npm run build
       - run: npm run typecheck
       - run: npm test
       - run: for p in client agentkit plugin-sapper; do (cd $p && npm pack --dry-run); done
+      # Last: it moves the workspace to other viem releases.
+      - name: the tests on viem 2.38.0, the lowest the packages take, and on 2.38.3, the one AgentKit 0.10.4 pins
+        run: |
+          for v in 2.38.0 2.38.3; do
+            npm pkg set devDependencies.viem=$v -w client -w agentkit -w plugin-sapper
+            npm install --no-audit --no-fund
+            for p in client agentkit plugin-sapper; do test "$(cd $p && node -p 'require("viem/package.json").version')" = $v; done
+            npm run typecheck
+            npm test
+          done
 
   agents-python:
     runs-on: ubuntu-latest
@@ -193,6 +210,83 @@ jobs:
         run: |
           for c in contracts-v1 contracts-v2; do (cd "$c" && forge soldeer install && forge build --skip test --skip script); done
           python clear-signing/check-abi.py 4663=contracts-v1 99901=contracts-v2
+
+  # Each package as npm will serve it: packed, linted, installed into an empty project and started.
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.14
+      # Packing builds the agent packages, the Hardhat plugin and the Snap, which reads the deployment record in the submodule.
+      - run: (cd agents/typescript && npm ci) && (cd hardhat && npm ci) && (cd metamask-snap && npm ci)
+      - name: pack every package
+        run: |
+          mkdir -p "$RUNNER_TEMP/packs"
+          for p in agents/typescript/client agents/typescript/agentkit agents/typescript/plugin-sapper mcp hardhat operator metamask-snap; do
+            (cd "$p" && npm pack --pack-destination "$RUNNER_TEMP/packs")
+          done
+          tar -tzf "$RUNNER_TEMP"/packs/sapper-agents-snap-*.tgz | grep -qx package/dist/bundle.js
+      - name: publint
+        run: |
+          for p in agents/typescript/client agents/typescript/agentkit agents/typescript/plugin-sapper mcp hardhat operator metamask-snap; do
+            (cd "$p" && npx -y publint@0.3.25)
+          done
+      - name: are the types wrong
+        run: |
+          for p in agents/typescript/client agents/typescript/agentkit agents/typescript/plugin-sapper hardhat; do
+            (cd "$p" && npx -y @arethetypeswrong/cli@0.18.5 --pack . --profile esm-only)
+          done
+      - name: the mcp server starts from its tarball
+        run: |
+          mkdir "$RUNNER_TEMP/mcp" && cd "$RUNNER_TEMP/mcp" && npm init -y > /dev/null
+          npm i --no-audit --no-fund "$RUNNER_TEMP"/packs/sapper-agents-mcp-*.tgz
+          npx sapper-mcp --version
+          npx sapper-mcp --help
+      - name: the operator kit starts from its tarball on Bun, and says what it needs without Bun
+        run: |
+          mkdir "$RUNNER_TEMP/operator" && cd "$RUNNER_TEMP/operator" && npm init -y > /dev/null
+          npm i --no-audit --no-fund "$RUNNER_TEMP"/packs/sapper-agents-operator-*.tgz
+          npx sapper-operator --version
+          npx sapper-operator --help
+          out=$(BUN=/nonexistent/bun npx sapper-operator --version 2>&1) && exit 1
+          test "$out" = "sapper-operator runs on Bun 1.3 or later: https://bun.sh"
+      - name: npx hardhat sapper loads from its tarball in a new Hardhat 3 project
+        run: |
+          mkdir "$RUNNER_TEMP/hardhat" && cd "$RUNNER_TEMP/hardhat" && npm init -y > /dev/null && npm pkg set type=module
+          npm i --no-audit --no-fund -D hardhat@3 "$RUNNER_TEMP"/packs/sapper-agents-hardhat-sapper-*.tgz
+          printf '%s\n' 'import { defineConfig } from "hardhat/config";' 'import sapper from "@sapper-agents/hardhat-sapper";' 'export default defineConfig({ plugins: [sapper] });' > hardhat.config.ts
+          npx hardhat sapper --help
+      - name: the agent packages import from their tarballs in a Node ESM script
+        run: |
+          mkdir "$RUNNER_TEMP/agents" && cd "$RUNNER_TEMP/agents" && npm init -y > /dev/null && npm pkg set type=module
+          npm i --no-audit --no-fund viem "@coinbase/agentkit@~0.10.4" "@openai/agents@~0.22.0" "@elizaos/core@^2.0.0" \
+            "$RUNNER_TEMP"/packs/sapper-agents-client-*.tgz "$RUNNER_TEMP"/packs/sapper-agents-agentkit-*.tgz "$RUNNER_TEMP"/packs/sapper-agents-plugin-sapper-*.tgz
+          cat > smoke.mjs <<'EOF'
+          import assert from "node:assert/strict";
+          import { createRequire } from "node:module";
+          import { privateKeyToAccount } from "viem/accounts";
+          import { SapperClient, signerFromAccount } from "@sapper-agents/client";
+          import { sapperTools } from "@sapper-agents/client/openai-agents";
+          import { sapperActionProvider } from "@sapper-agents/agentkit";
+          import sapperPlugin from "@sapper-agents/plugin-sapper";
+
+          const require = createRequire(import.meta.url);
+          const signer = signerFromAccount(privateKeyToAccount(`0x${"11".repeat(32)}`));
+          assert.ok(new SapperClient() && signer.address);
+          assert.equal(sapperTools().length > 0, true);
+          assert.equal(typeof sapperActionProvider().getActions, "function");
+          assert.equal(sapperPlugin.name, "sapper");
+          for (const p of ["client", "agentkit", "plugin-sapper"]) console.log(`@sapper-agents/${p}`, require(`@sapper-agents/${p}/package.json`).version);
+          EOF
+          node smoke.mjs
 
   copies:
     runs-on: ubuntu-latest
