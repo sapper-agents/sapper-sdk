@@ -264,6 +264,16 @@ jobs:
           npm i --no-audit --no-fund -D hardhat@3 "$RUNNER_TEMP"/packs/sapper-agents-hardhat-sapper-*.tgz
           printf '%s\n' 'import { defineConfig } from "hardhat/config";' 'import sapper from "@sapper-agents/hardhat-sapper";' 'export default defineConfig({ plugins: [sapper] });' > hardhat.config.ts
           npx hardhat sapper --help
+      - name: the AgentKit package installs without viem in an AgentKit 0.10.4 project, and its README script runs
+        run: |
+          mkdir "$RUNNER_TEMP/agentkit" && cd "$RUNNER_TEMP/agentkit" && npm init -y > /dev/null && npm pkg set type=module
+          npm i --no-audit --no-fund @coinbase/agentkit@0.10.4
+          npm i --no-audit --no-fund "$RUNNER_TEMP"/packs/sapper-agents-client-*.tgz "$RUNNER_TEMP"/packs/sapper-agents-agentkit-*.tgz
+          node -e 'const s = require("fs").readFileSync(process.argv[1], "utf8"); process.stdout.write(/```ts\n([\s\S]*?)```/.exec(s)[1])' "$GITHUB_WORKSPACE/agents/typescript/agentkit/README.md" > example.ts
+          # The action answers in text whether or not Sapper's API is reachable, so the script ends with one line either way.
+          out=$(AGENT_KEY=0x$(openssl rand -hex 32) node example.ts)
+          echo "$out"
+          echo "$out" | grep -Eq '^(\{"summary"|Sapper: )'
       - name: the agent packages import from their tarballs in a Node ESM script
         run: |
           mkdir "$RUNNER_TEMP/agents" && cd "$RUNNER_TEMP/agents" && npm init -y > /dev/null && npm pkg set type=module
