@@ -9,10 +9,10 @@ Sapper attacks contracts their owners opt in, on private forks of the chains it 
 In a project with `@coinbase/agentkit` 0.10.4 or a later 0.10 release, on Node 20 or later:
 
 ```sh
-npm install @sapper-agents/agentkit
+npm install @sapper-agents/agentkit viem
 ```
 
-The client the actions are built on, `@sapper-agents/client`, comes with it.
+The package is ESM only: from CommonJS, load it with `import()`, or with `require()` on Node 20.19+ or 22.12+. The client the actions are built on, `@sapper-agents/client`, comes with it. To pass a `client` of your own, also run `npm install @sapper-agents/client`, so your `SapperClient` is the one the actions use.
 
 ### From a clone
 
@@ -27,7 +27,7 @@ cd sapper-sdk/agents/typescript && npm ci
 Then install the two tarballs together in your project:
 
 ```sh
-npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz /path/to/sapper-sdk/agents/typescript/agentkit/sapper-agents-agentkit-0.1.0.tgz
+npm install viem /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-*.tgz /path/to/sapper-sdk/agents/typescript/agentkit/sapper-agents-agentkit-*.tgz
 ```
 
 ## Use it

@@ -7,10 +7,10 @@ Sapper attacks contracts their owners opt in, on private forks of the chains it 
 ## Install
 
 ```sh
-npm install @sapper-agents/client
+npm install @sapper-agents/client viem
 ```
 
-Needs Node 20 or later.
+Needs Node 20 or later, and viem 2.38 or a later 2.x release. The package is ESM only: from CommonJS, load it with `import()`, or with `require()` on Node 20.19+ or 22.12+.
 
 ### From a clone
 
@@ -19,13 +19,13 @@ To build the package yourself, pack it from this repository:
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
 cd sapper-sdk/agents/typescript && npm ci
-cd client && npm pack    # builds dist/ and writes sapper-agents-client-0.1.0.tgz
+cd client && npm pack    # builds dist/ and writes sapper-agents-client-*.tgz
 ```
 
 Then, in your project:
 
 ```sh
-npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz
+npm install viem /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-*.tgz
 ```
 
 ## Check a contract
@@ -37,8 +37,10 @@ import { SapperClient } from "@sapper-agents/client";
 
 const sapper = new SapperClient();
 const status = await sapper.status("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-// { state: "watched", chain: "Elysium", pot: { available: "15,000 USDC", ... }, findings: { confirmed: 1, settled: 0 }, lastScanAt, ... }
+// { state: "not-watched", watched: false, chain: "Elysium", pot: null, findings: { confirmed: 0, settled: 0 }, lastScanAt: null, ... }
 ```
+
+For a watched contract, `pot` shows what the owner's bounty pot has available, locked and paid, with the bounty for each severity, and `lastScanAt` says when Sapper last scanned it.
 
 ## Scan a contract you control
 

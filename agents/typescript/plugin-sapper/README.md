@@ -9,10 +9,10 @@ Sapper attacks contracts their owners opt in, on private forks of the chains it 
 In your agent's project, on Node 24:
 
 ```sh
-npm install @sapper-agents/plugin-sapper
+npm install @sapper-agents/plugin-sapper viem
 ```
 
-The client the plugin is built on, `@sapper-agents/client`, comes with it. Add the plugin to the character:
+The package is ESM only: from CommonJS, load it with `import()` or `require()`. The client the plugin is built on, `@sapper-agents/client`, comes with it. Add the plugin to the character:
 
 ```json
 {
@@ -34,7 +34,7 @@ cd sapper-sdk/agents/typescript && npm ci
 Then install the two tarballs together in your agent's project:
 
 ```sh
-npm install /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-0.1.0.tgz /path/to/sapper-sdk/agents/typescript/plugin-sapper/sapper-agents-plugin-sapper-0.1.0.tgz
+npm install viem /path/to/sapper-sdk/agents/typescript/client/sapper-agents-client-*.tgz /path/to/sapper-sdk/agents/typescript/plugin-sapper/sapper-agents-plugin-sapper-*.tgz
 ```
 
 ## What it adds
