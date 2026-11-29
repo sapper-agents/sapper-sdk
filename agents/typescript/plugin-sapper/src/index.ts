@@ -34,7 +34,7 @@ const chainIdSetting = (runtime: IAgentRuntime, key: string) => {
   const raw = setting(runtime, key);
   if (raw === undefined) return undefined;
   const id = Number(raw);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`${key} must be a chain id such as 99901, got "${raw}".`);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new SapperError("invalid_option", `${key} must be a chain id such as 99901, got "${raw}".`);
   return id;
 };
 
@@ -44,7 +44,7 @@ const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
 function urlSetting(runtime: IAgentRuntime, key: string, allowed: (url: URL) => boolean, rule: string) {
   const raw = setting(runtime, key);
   if (raw === undefined) return undefined;
-  if (!URL.canParse(raw) || !allowed(new URL(raw))) throw new Error(`${key} must be ${rule}.`);
+  if (!URL.canParse(raw) || !allowed(new URL(raw))) throw new SapperError("invalid_option", `${key} must be ${rule}.`);
   return raw;
 }
 
@@ -53,15 +53,15 @@ function settings(runtime: IAgentRuntime) {
   const apiUrl = urlSetting(runtime, "SAPPER_API_URL", (u) => u.protocol === "https:" || (u.protocol === "http:" && LOCAL.includes(u.hostname)), "an https URL such as https://api.sapperagents.com; plain http works only on localhost or 127.0.0.1") ?? DEFAULT_API_URL;
   const rpcUrl = urlSetting(runtime, "SAPPER_RPC_URL", (u) => u.protocol === "https:" || u.protocol === "http:", "an http or https URL");
   const lane = setting(runtime, "SAPPER_LANE");
-  if (lane && !LANE_KINDS.includes(lane as LaneKind)) throw new Error(`SAPPER_LANE must be one of ${LANE_KINDS.join(", ")}, got "${lane}".`);
+  if (lane && !LANE_KINDS.includes(lane as LaneKind)) throw new SapperError("invalid_option", `SAPPER_LANE must be one of ${LANE_KINDS.join(", ")}, got "${lane}".`);
   const approve = setting(runtime, "SAPPER_APPROVE_PERMIT2")?.trim().toLowerCase();
-  if (approve !== undefined && approve !== "true" && approve !== "false") throw new Error(`SAPPER_APPROVE_PERMIT2 must be true or false, got "${setting(runtime, "SAPPER_APPROVE_PERMIT2")}".`);
+  if (approve !== undefined && approve !== "true" && approve !== "false") throw new SapperError("invalid_option", `SAPPER_APPROVE_PERMIT2 must be true or false, got "${setting(runtime, "SAPPER_APPROVE_PERMIT2")}".`);
   const maxPrice = setting(runtime, "SAPPER_MAX_PRICE");
   let cap: bigint | undefined;
   try {
     cap = maxPrice ? dollarUnits(maxPrice) : undefined;
   } catch {
-    throw new Error(`SAPPER_MAX_PRICE must be an amount in US dollars from 0.01 to 1,000, such as 25, got "${maxPrice}".`);
+    throw new SapperError("invalid_max_price", `SAPPER_MAX_PRICE must be an amount in US dollars from 0.01 to 1,000, such as 25, got "${maxPrice}".`);
   }
   const raw = setting(runtime, "SAPPER_PRIVATE_KEY");
   // Checked here, in range too, because viem's own error for a key off the curve repeats the key.
@@ -110,7 +110,7 @@ async function reply(name: string, callback: HandlerCallback | undefined, work: 
 }
 
 const missing = async (name: string, callback: HandlerCallback | undefined, what: string): Promise<ActionResult> => {
-  const text = `I need ${what} to do that.`;
+  const text = `Sapper: ${what}`;
   await callback?.({ text, actions: [name] });
   return { success: false, text };
 };
@@ -126,7 +126,7 @@ export const checkContractStatus: Action = {
   validate: async () => true,
   handler: async (runtime, message, _state, options, callback) => {
     const contract = addressIn(options, message);
-    if (!contract) return missing("SAPPER_CHECK_CONTRACT", callback, "the contract address");
+    if (!contract) return missing("SAPPER_CHECK_CONTRACT", callback, "No contract address in the message. Give the address of the contract to check.");
     const chainId = param(options, "chainId");
     return reply("SAPPER_CHECK_CONTRACT", callback, async () => {
       const s = await sapperClient(runtime).status(contract, { chainId: chainId === undefined ? undefined : Number(chainId) });
@@ -153,10 +153,10 @@ export const scanContract: Action = {
   validate: async (runtime) => Boolean(setting(runtime, "SAPPER_PRIVATE_KEY")),
   handler: async (runtime, message, _state, options, callback) => {
     const contract = addressIn(options, message);
-    if (!contract) return missing("SAPPER_SCAN_CONTRACT", callback, "the address of a contract this agent's wallet controls");
+    if (!contract) return missing("SAPPER_SCAN_CONTRACT", callback, "No contract address in the message. Give the address of a contract this agent's wallet controls.");
     return reply("SAPPER_SCAN_CONTRACT", callback, async () => {
       const signer = sapperSigner(runtime);
-      if (!signer) throw new SapperError("unsupported_wallet", "No wallet is set for paid scans. Set SAPPER_PRIVATE_KEY to the key that controls your contract.");
+      if (!signer) throw new SapperError("no_signer", "No wallet is set for paid scans. Set SAPPER_PRIVATE_KEY to the key that controls your contract.");
       const scanTime = param(options, "scanTime");
       const order = await sapperClient(runtime).scan({ contract, signer, rules: cleanRules(param(options, "rules")), pay: scanTime === true || scanTime === "true" ? "scan-time" : "x402", approve: settings(runtime).approve });
       return { text: orderText(order), data: orderOutput(order) };
@@ -178,7 +178,7 @@ export const getScanResult: Action = {
   validate: async () => true,
   handler: async (runtime, message, _state, options, callback) => {
     const order = (param(options, "order") as string | undefined) ?? message.content.text?.match(ORDER)?.[0];
-    if (!order) return missing("SAPPER_SCAN_RESULT", callback, "the scan order id");
+    if (!order) return missing("SAPPER_SCAN_RESULT", callback, "No scan order id in the message. Give the order id the scan returned.");
     return reply("SAPPER_SCAN_RESULT", callback, async () => {
       const r = await sapperClient(runtime).scanResult(order);
       return { text: resultText(r), data: resultOutput(r) };
@@ -196,6 +196,8 @@ export const getScanResult: Action = {
 export const watchStatusProvider: Provider = {
   name: "SAPPER_WATCH_STATUS",
   description: "Sapper's public watch status of contract addresses mentioned in the message",
+  // Ordinary chat turns, and the wallet and crypto turns where a contract is about to be used.
+  contexts: ["general", "wallet", "crypto"],
   get: async (runtime, message) => {
     const found = [...new Set((message.content.text?.match(ADDRESS) ?? []).map((a) => a.toLowerCase()))].slice(0, 3);
     if (!found.length) return { text: "" };

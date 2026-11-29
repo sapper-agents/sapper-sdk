@@ -5,14 +5,17 @@ import { privateKeyToAccount } from "viem/accounts";
 import vectors from "../../../test-vectors.json" with { type: "json" };
 import { fakeApi } from "../../client/test/fake-api.js";
 import { sapperPlugin } from "../src/index.js";
+import { openSapperReport } from "./report.js";
 
 process.env.SECRET_SALT ??= "sapper-plugin-tests";
 const owner = privateKeyToAccount(vectors.privateKey as Hex);
 const VAULT = "0x5fbdb2315678afecb367f032d93f642f64180aa3";
 const WATCHED = "0x00000000000000000000000000000000000000aa";
 
-async function agent(api: ReturnType<typeof fakeApi>, secrets: Record<string, string> = {}) {
+async function agent(api: ReturnType<typeof fakeApi>, secrets: Record<string, string> = {}, warnings: string[] = []) {
   const runtime = new AgentRuntime({ character: { name: "Treasurer", bio: ["Runs the treasury"], secrets: { SAPPER_API_URL: "https://api.test", ...secrets } } as never, fetch: api.fetch as never, logLevel: "fatal" });
+  const warn = runtime.logger.warn.bind(runtime.logger);
+  runtime.logger.warn = ((...args: unknown[]) => (warnings.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")), warn(...(args as [string])))) as typeof runtime.logger.warn;
   await runtime.registerPlugin(sapperPlugin);
   const action = (name: string) => runtime.actions.find((a) => a.name === name)!;
   const said: Content[] = [];
@@ -119,7 +122,51 @@ test("an action never throws, and an RPC failure is told without the RPC URL", a
 
   runtime.setSetting("SAPPER_LANE", "usdt");
   const unexpected = await action("SAPPER_SCAN_CONTRACT").handler(runtime, message(`scan ${VAULT}`), undefined, {}, callback);
-  expect(unexpected).toMatchObject({ success: false, text: 'Sapper: The request stopped on an unexpected error: SAPPER_LANE must be one of base, elysium, sapr, home, got "usdt".' });
+  expect(unexpected).toMatchObject({ success: false, text: 'Sapper: SAPPER_LANE must be one of base, elysium, sapr, home, got "usdt".', data: { code: "invalid_option" } });
+});
+
+test("every failure an action reports starts with Sapper:, a missing address or order included", async () => {
+  const { runtime, action, said, callback, message } = await agent(fakeApi({ chainId: 99901 }));
+  const texts: string[] = [];
+  for (const name of ["SAPPER_CHECK_CONTRACT", "SAPPER_SCAN_CONTRACT", "SAPPER_SCAN_RESULT"]) {
+    const out = await action(name).handler(runtime, message("hello"), undefined, {}, callback);
+    expect(out!.success).toBe(false);
+    texts.push(out!.text!);
+  }
+  expect(texts).toEqual([
+    "Sapper: No contract address in the message. Give the address of the contract to check.",
+    "Sapper: No contract address in the message. Give the address of a contract this agent's wallet controls.",
+    "Sapper: No scan order id in the message. Give the order id the scan returned.",
+  ]);
+  const noWallet = await action("SAPPER_SCAN_CONTRACT").handler(runtime, message(`scan ${VAULT}`), undefined, {}, callback);
+  expect(noWallet).toMatchObject({ success: false, text: "Sapper: No wallet is set for paid scans. Set SAPPER_PRIVATE_KEY to the key that controls your contract.", data: { code: "no_signer" } });
+  const elsewhere = await action("SAPPER_CHECK_CONTRACT").handler(runtime, message(`check ${VAULT}`), undefined, { parameters: { chainId: 10 } }, callback);
+  expect(elsewhere).toMatchObject({ success: false, data: { code: "unsupported_chain" } });
+  expect(elsewhere!.text).toStartWith("Sapper: Chain 10 is not a chain Sapper covers. It covers Elysium (99901)");
+  for (const c of said) expect(c.text).toStartWith("Sapper: ");
+});
+
+test("the provider declares its contexts, so ElizaOS registers it without a warning", async () => {
+  const warnings: string[] = [];
+  const { runtime } = await agent(fakeApi(), {}, warnings);
+  expect(runtime.providers.find((p) => p.name === "SAPPER_WATCH_STATUS")!.contexts).toEqual(["general", "wallet", "crypto"]);
+  expect(warnings.filter((w) => w.includes("SAPPER"))).toEqual([]);
+});
+
+test("the README's report snippet opens a report with the agent's wallet, and says when there is none", async () => {
+  const readme = await Bun.file(new URL("../README.md", import.meta.url)).text();
+  const snippet = /## Reports[\s\S]*?```ts\n([\s\S]*?)```/.exec(readme)?.[1];
+  expect(snippet).toBe(await Bun.file(new URL("./report.ts", import.meta.url)).text());
+
+  const api = fakeApi({ controllers: { [VAULT]: owner.address } });
+  const paid = await agent(api, { SAPPER_PRIVATE_KEY: vectors.privateKey });
+  const scan = await paid.action("SAPPER_SCAN_CONTRACT").handler(paid.runtime, paid.message(`scan ${VAULT}`), undefined, {}, paid.callback);
+  const order = (scan!.data as { order: string }).order;
+  await api.confirm(order, "High");
+  expect((await openSapperReport(paid.runtime, order)).title).toBe("Withdraw lost its owner check");
+
+  const unpaid = await agent(api);
+  await expect(openSapperReport(unpaid.runtime, order)).rejects.toThrow("Set SAPPER_PRIVATE_KEY to the key of the wallet that bought the scan.");
 });
 
 test("rules past a scan's limits are refused before anything is signed", async () => {
