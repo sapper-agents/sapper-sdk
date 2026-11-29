@@ -242,10 +242,12 @@ export const sapperPlugin: Plugin = {
     SAPPER_PRIVATE_KEY: null,
   },
   init: async (_config, runtime) => {
-    const { chainId } = settings(runtime);
+    const { chainId, key } = settings(runtime);
     if (chainId !== undefined) await coveredChain(runtime, chainId);
+    // Registered here rather than listed, so an agent without a wallet has no scan action at all.
+    if (key) runtime.registerAction(scanContract);
   },
-  actions: [checkContractStatus, scanContract, getScanResult],
+  actions: [checkContractStatus, getScanResult],
   providers: [watchStatusProvider],
 };
 

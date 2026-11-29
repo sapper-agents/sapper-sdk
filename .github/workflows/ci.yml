@@ -293,7 +293,8 @@ jobs:
           ' "$GITHUB_WORKSPACE/agents/typescript/plugin-sapper/README.md" > load.mjs
           out=$(SECRET_SALT=ci node load.mjs 2>&1)
           echo "$out"
-          echo "$out" | grep -qx "SAPPER_CHECK_CONTRACT SAPPER_SCAN_CONTRACT SAPPER_SCAN_RESULT"
+          # The README script sets no SAPPER_PRIVATE_KEY, so the plugin registers no scan action.
+          echo "$out" | grep -qx "SAPPER_CHECK_CONTRACT SAPPER_SCAN_RESULT"
           ! echo "$out" | grep -i "warn" | grep -i sapper
       - name: the Hardhat Quick start runs as its README shows, in a new Hardhat 3 project against a stand-in API
         run: |

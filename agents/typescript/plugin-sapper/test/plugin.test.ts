@@ -4,7 +4,7 @@ import { getAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import vectors from "../../../test-vectors.json" with { type: "json" };
 import { fakeApi } from "../../client/test/fake-api.js";
-import { sapperPlugin } from "../src/index.js";
+import { sapperPlugin, scanContract } from "../src/index.js";
 import { openSapperReport } from "./report.js";
 
 process.env.SECRET_SALT ??= "sapper-plugin-tests";
@@ -34,12 +34,16 @@ test("the provider adds public watch status for addresses in the message", async
   expect((await provider.get(runtime, message("hello"), {} as never)).text).toBe("");
 });
 
-test("scanning is offered only when the owner set a wallet", async () => {
+test("the scan action is registered only when the owner set a wallet", async () => {
   const api = fakeApi();
+  const names = (runtime: AgentRuntime) => runtime.actions.map((a) => a.name).filter((n) => n.startsWith("SAPPER_")).sort();
   const without = await agent(api);
-  expect(await without.action("SAPPER_SCAN_CONTRACT").validate(without.runtime, without.message(""), undefined)).toBe(false);
+  expect(names(without.runtime)).toEqual(["SAPPER_CHECK_CONTRACT", "SAPPER_SCAN_RESULT"]);
   const withKey = await agent(api, { SAPPER_PRIVATE_KEY: vectors.privateKey });
+  expect(names(withKey.runtime)).toEqual(["SAPPER_CHECK_CONTRACT", "SAPPER_SCAN_CONTRACT", "SAPPER_SCAN_RESULT"]);
   expect(await withKey.action("SAPPER_SCAN_CONTRACT").validate(withKey.runtime, withKey.message(""), undefined)).toBe(true);
+  // A runtime that never had a wallet keeps none: the action is registered per runtime, not on the shared plugin.
+  expect(names((await agent(api)).runtime)).toEqual(["SAPPER_CHECK_CONTRACT", "SAPPER_SCAN_RESULT"]);
 });
 
 test("check, scan and result run through the runtime's actions without finding detail", async () => {
@@ -131,6 +135,8 @@ test("an action never throws, and an RPC failure is told without the RPC URL", a
 
 test("every failure an action reports starts with Sapper:, a missing address or order included", async () => {
   const { runtime, action, said, callback, message } = await agent(fakeApi({ chainId: 99901 }));
+  // As a host that lists the scan action itself would, so its answer without a wallet is tested too.
+  runtime.registerAction(scanContract);
   const texts: string[] = [];
   for (const name of ["SAPPER_CHECK_CONTRACT", "SAPPER_SCAN_CONTRACT", "SAPPER_SCAN_RESULT"]) {
     const out = await action(name).handler(runtime, message("hello"), undefined, {}, callback);
