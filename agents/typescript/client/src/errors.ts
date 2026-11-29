@@ -10,6 +10,8 @@ export type SapperErrorCode =
   | "invalid_option"
   | "invalid_max_price"
   | "invalid_key"
+  | "no_signer"
+  | "unsupported_chain"
   | "already_watched"
   | "price_too_high"
   | "no_lane"

@@ -51,7 +51,26 @@ test("status checks the chain Sapper settles on by default, read from the API, a
   expect(api.calls.filter((c) => c.path === "/chains")).toHaveLength(1);
   const pinned = setup({ chainId: 99901 }, { chainId: 8453 });
   expect((await pinned.client.status(VAULT)).chainId).toBe(8453);
-  expect(pinned.api.calls.map((c) => c.path)).toEqual([`/contracts/8453/${vault}`]);
+  expect(pinned.api.calls.map((c) => c.path)).toEqual(["/chains", `/contracts/8453/${vault}`]);
+});
+
+test("a chain Sapper does not list is refused with the chains it covers, for status and scan alike", async () => {
+  const covers = "It covers Elysium (99901), Robinhood Chain (4663), Base (8453), Arbitrum One (42161) and Ethereum (1).";
+  const { api, client } = elysium();
+  for (const status of [() => client.status(VAULT, { chainId: 10 }), () => setup({ chainId: 99901 }, { chainId: 10 }).client.status(VAULT)]) {
+    await expect(status()).rejects.toMatchObject({ code: "unsupported_chain", message: `Chain 10 is not a chain Sapper covers. ${covers}` });
+  }
+  expect(api.calls.map((c) => c.path)).toEqual(["/chains"]);
+
+  const { calls, signer: wallet } = counting(signer);
+  await expect(client.scan({ contract: VAULT, signer: wallet, chainId: 10 })).rejects.toMatchObject({ code: "unsupported_chain", message: "One-off scans cover contracts on Elysium (99901), and this one is on chain 10. Nothing was signed." });
+  await expect(client.scan({ contract: VAULT, signer: wallet, chainId: 8453 })).rejects.toMatchObject({ code: "unsupported_chain", message: "One-off scans cover contracts on Elysium (99901), and this one is on Base (8453). Nothing was signed." });
+  expect([calls.message, calls.typed, posts(api).length]).toEqual([0, 0, 0]);
+  expect(await client.scan({ contract: VAULT, signer, chainId: 99901, lane: "elysium", approve: false }).catch((e) => e.code)).toBe("approval_needed");
+
+  // While the chain list does not answer, the API is left to answer for the chain.
+  const closed = setup({ answers: { "/chains": () => new Response("404 Not Found", { status: 404 }) } });
+  expect((await closed.client.status(VAULT, { chainId: 10 })).chainId).toBe(10);
 });
 
 test("the quote names each lane a wallet can pay, in Sapper's order, with its price in dollars", async () => {

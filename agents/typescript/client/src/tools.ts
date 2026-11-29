@@ -14,7 +14,7 @@ export const descriptions = {
 
 export const argDescriptions = {
   contract: "The contract address, 0x followed by 40 hex characters.",
-  chainId: "Chain id of the contract. Defaults to the chain Sapper settles on.",
+  chainId: "Chain id of the contract. Defaults to the chain Sapper settles on. A chain Sapper does not cover is refused, with the chains it covers.",
   rules:
     "Optional invariants to test, for example that the vault's assets never fall below a floor. Leave out to test for any account draining value.",
   order: "The order id returned when the scan started.",

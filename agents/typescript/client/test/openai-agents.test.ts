@@ -56,6 +56,14 @@ test("tools run through the SDK's invoke path and keep finding detail out", asyn
   expect(refused).toContain("Only the contract's owner, admin or default admin");
 });
 
+test("a chain Sapper does not cover comes back as that, never as a contract it does not watch", async () => {
+  const api = fakeApi({ chainId: 99901 });
+  const [check] = sapperTools({ client: new SapperClient({ apiUrl: "https://api.test", fetch: api.fetch }) }) as any[];
+  const out = await check.invoke(new RunContext(), JSON.stringify({ contract: VAULT, chainId: 10 }));
+  expect(out).toBe("Sapper: Chain 10 is not a chain Sapper covers. It covers Elysium (99901), Robinhood Chain (4663), Base (8453), Arbitrum One (42161) and Ethereum (1).");
+  expect(api.calls.map((c) => c.path)).toEqual(["/chains"]);
+});
+
 test("rules from the model are held to what a scan takes, in the same words as every client", async () => {
   for (const { rules, said } of ruleVectors.refused) expect(() => cleanRules(rules)).toThrow(said);
   for (const { rules, sent } of ruleVectors.accepted) expect(cleanRules(rules)).toEqual(sent as never);

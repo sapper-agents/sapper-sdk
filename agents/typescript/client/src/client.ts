@@ -28,6 +28,7 @@ const ONE_CENT = 10_000n;
 
 const chainName = (id: number) => KNOWN[id] ?? `chain ${id}`;
 const shown = (v: unknown) => (typeof v === "string" ? `"${v}"` : typeof v === "bigint" ? `${v}n` : String(v));
+const and = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? ""));
 
 /**
  * A private key as viem takes it: 64 hex characters, with or without 0x, spaces around it ignored. `name` says where
@@ -236,6 +237,25 @@ function maxPriceOption(value: unknown): bigint {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+const CLIENT_OPTIONS = ["apiUrl", "chainId", "maxPrice", "lane", "fetch"];
+
+function clientOptions(options: unknown): SapperClientOptions {
+  if (!isObject(options)) throw new SapperError("invalid_option", `SapperClient takes an object of options, such as { maxPrice: 25_000_000n }, not ${shown(options)}.`);
+  const unknown = Object.keys(options).filter((k) => !CLIENT_OPTIONS.includes(k));
+  if (unknown.length) throw new SapperError("invalid_option", `SapperClient does not take ${and(unknown)}. Its options are ${and(CLIENT_OPTIONS)}.`);
+  if (options.fetch !== undefined && typeof options.fetch !== "function") throw new SapperError("invalid_option", `fetch is a function that works like globalThis.fetch, not ${shown(options.fetch)}.`);
+  return options as SapperClientOptions;
+}
+
+// Checked before any request: without these the first signature would fail halfway through a scan.
+function signerOption(value: unknown, what: string): SapperSigner {
+  const s = value as Partial<SapperSigner> | undefined;
+  if (!isObject(s) || typeof s.address !== "string" || typeof s.signMessage !== "function" || typeof s.signTypedData !== "function") {
+    throw new SapperError("no_signer", `${what} needs a signer: the wallet that controls the contract, for example signerFromAccount(privateKeyToAccount(key)). Nothing was sent.`);
+  }
+  return s as SapperSigner;
+}
+
 export type SapperClientOptions = {
   /** Default https://api.sapperagents.com */
   apiUrl?: string;
@@ -254,6 +274,8 @@ export type ScanOptions = {
   rules?: Rule[];
   watchTokens?: string[];
   disclosureKey?: string;
+  /** The contract's chain. One-off scans cover the chain Sapper settles on, and any other is refused. */
+  chainId?: number;
   /** Overrides the client's lane for this scan. */
   lane?: LaneKind;
   /** "scan-time" pays with the scan time the wallet's $SAPR has built up, instead of a transfer. */
@@ -274,7 +296,8 @@ export class SapperClient {
   #keys = new Map<string, Promise<DisclosureKey>>();
 
   /** Throws SapperError for an option it does not take, before any request. */
-  constructor(options: SapperClientOptions = {}) {
+  constructor(given: SapperClientOptions = {}) {
+    const options = clientOptions(given);
     this.apiUrl = apiUrlOption(options.apiUrl ?? DEFAULT_API_URL);
     this.#chainId = chainIdOption(options.chainId);
     this.maxPrice = maxPriceOption(options.maxPrice ?? DEFAULT_MAX_PRICE);
@@ -328,10 +351,20 @@ export class SapperClient {
     return (id: number) => names[id] ?? `chain ${id}`;
   }
 
-  /** Public watch status of any contract. Free, and needs no wallet. */
+  // A chain Sapper's chain list leaves out is refused, naming the chains it has. While the list does not answer, the
+  // API itself is left to say.
+  async #covered(chainId: number) {
+    const home = await this.home().catch(() => null);
+    if (!home?.chains.length || home.chains.some((c) => c.id === chainId)) return chainId;
+    const named = chainName(chainId);
+    throw new SapperError("unsupported_chain", `${named[0]!.toUpperCase()}${named.slice(1)}${KNOWN[chainId] ? ` (${chainId})` : ""} is not a chain Sapper covers. It covers ${and(home.chains.map((c) => `${c.name} (${c.id})`))}.`);
+  }
+
+  /** Public watch status of any contract on a chain Sapper covers. Free, and needs no wallet. */
   async status(contract: string, options: { chainId?: number } = {}): Promise<ContractStatus> {
     const target = address(contract);
-    const chainId = chainIdOption(options.chainId) ?? this.#chainId ?? (await this.home()).chainId;
+    const asked = chainIdOption(options.chainId) ?? this.#chainId;
+    const chainId = asked === undefined ? (await this.home()).chainId : await this.#covered(asked);
     const { status, body } = await this.#request(`/contracts/${chainId}/${target.toLowerCase()}`);
     if (status !== 200) throw new SapperError(status === 404 ? "not_found" : "request_failed", body?.error ?? `Status lookup failed with HTTP ${status}.`, status);
     return { ...body, address: checksummed(body.address) } as ContractStatus;
@@ -384,7 +417,13 @@ export class SapperClient {
    * The X25519 key reports are sealed to, derived from the wallet's signature over DISCLOSURE_MESSAGE, as in the
    * Sapper console. The wallet signs twice: a wallet whose signatures change could never open its report again.
    */
-  disclosureKey(signer: SapperSigner): Promise<DisclosureKey> {
+  disclosureKey(wallet: SapperSigner): Promise<DisclosureKey> {
+    let signer: SapperSigner;
+    try {
+      signer = signerOption(wallet, "A report key");
+    } catch (err) {
+      return Promise.reject(err);
+    }
     const id = signer.address.toLowerCase();
     let key = this.#keys.get(id);
     if (!key) {
@@ -423,15 +462,20 @@ export class SapperClient {
    * takes, and before signing anything if Sapper already watches the contract or the lane costs more than `maxPrice`.
    */
   async scan(options: ScanOptions): Promise<ScanOrder> {
+    if (!isObject(options)) throw new SapperError("invalid_option", "scan takes an object, such as { contract, signer }.");
     const target = address(options.contract);
+    const signer = signerOption(options.signer, "A scan");
+    const chain = chainIdOption(options.chainId);
     const wanted = laneOption(options.lane) ?? this.lane;
     if (options.pay !== undefined && options.pay !== "x402" && options.pay !== "scan-time") {
       throw new SapperError("invalid_pay", `Unknown pay ${shown(options.pay)}. Use pay: "x402" to pay on Sapper's offer, or pay: "scan-time" to pay with the wallet's scan time. Nothing was signed.`);
     }
     const rules = cleanRules(options.rules) ?? [];
-    const { signer } = options;
     const home = await this.home();
     const name = await this.#chainName();
+    if (chain !== undefined && chain !== home.chainId) {
+      throw new SapperError("unsupported_chain", `One-off scans cover contracts on ${home.chain} (${home.chainId}), and this one is on ${home.chains.some((c) => c.id === chain) ? `${name(chain)} (${chain})` : `chain ${chain}`}. Nothing was signed.`);
+    }
     const inScans = options.pay === "scan-time";
     const quote = inScans ? null : await this.quote();
     let lane = quote ? this.#pick(quote, wanted) : null;
@@ -569,7 +613,9 @@ export class SapperClient {
 
   /** Opens the sealed report on this machine. Only the wallet (or key) the scan was bought with can open it. */
   async openReport(order: string, key: SapperSigner | DisclosureKey): Promise<ScanReport> {
-    const { status, body } = await this.#request(`/scan/${orderId(order)}`);
+    const id = orderId(order);
+    if (!isObject(key) || !("secretKey" in key)) signerOption(key, "Opening a report");
+    const { status, body } = await this.#request(`/scan/${id}`);
     if (status === 404) throw new SapperError("not_found", `No scan order ${order}.`, status);
     if (status !== 200) throw new SapperError("request_failed", body?.error ?? `Report lookup failed with HTTP ${status}.`, status);
     if (!body.disclosure) throw new SapperError("not_ready", ["finding", "advisory", "replaying"].includes(body.status) ? "The report is still being sealed. Try again shortly." : `This scan has no report (${STAGES[body.status as ScanStatus] ?? body.status}).`);

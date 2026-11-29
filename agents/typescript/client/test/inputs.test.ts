@@ -47,6 +47,37 @@ test("the constructor refuses an option it does not take, without quoting a URL"
   expect(new SapperClient({ apiUrl: "http://127.0.0.1:8800/", chainId: 99901, lane: "elysium" })).toMatchObject({ apiUrl: "http://127.0.0.1:8800", lane: "elysium" });
 });
 
+test("the constructor refuses an option it does not know and a fetch that is not a function", () => {
+  for (const [options, said] of [
+    [{ maxprice: 30_000_000n }, "SapperClient does not take maxprice. Its options are apiUrl, chainId, maxPrice, lane and fetch."],
+    [{ api_url: "https://api.test", signer }, "SapperClient does not take api_url and signer. Its options are"],
+    [{ fetch: "https://api.test" }, 'fetch is a function that works like globalThis.fetch, not "https://api.test".'],
+    [{ fetch: null }, "fetch is a function that works like globalThis.fetch, not null."],
+    ["https://api.test", 'SapperClient takes an object of options, such as { maxPrice: 25_000_000n }, not "https://api.test".'],
+    [null, "SapperClient takes an object of options"],
+  ] as const) {
+    const err = refusal(() => new SapperClient(options as never));
+    expect(err).toBeInstanceOf(SapperError);
+    expect(err).toMatchObject({ code: "invalid_option" });
+    expect(err.message).toContain(said);
+  }
+  expect(new SapperClient({ fetch: undefined, lane: undefined })).toBeInstanceOf(SapperClient);
+});
+
+test("a scan, a report key or a report without a signer is refused before any request", async () => {
+  const { api, client } = setup();
+  for (const wallet of [undefined, null, {}, { address: owner.address }, owner.address]) {
+    const err = await client.scan({ contract: VAULT, signer: wallet as never }).catch((e) => e);
+    expect(err).toBeInstanceOf(SapperError);
+    expect(err).toMatchObject({ code: "no_signer", message: "A scan needs a signer: the wallet that controls the contract, for example signerFromAccount(privateKeyToAccount(key)). Nothing was sent." });
+  }
+  await expect(client.scan({ contract: VAULT } as never)).rejects.toMatchObject({ code: "no_signer" });
+  await expect(client.scan(undefined as never)).rejects.toMatchObject({ code: "invalid_option" });
+  await expect(client.disclosureKey(undefined as never)).rejects.toMatchObject({ code: "no_signer" });
+  await expect(client.openReport(crypto.randomUUID(), undefined as never)).rejects.toMatchObject({ code: "no_signer" });
+  expect(api.calls).toHaveLength(0);
+});
+
 test("maxPrice is a bigint of millionths of a dollar, at least one cent, and a mistaken unit gets a hint", () => {
   for (const [maxPrice, said] of [
     [25, "maxPrice is a bigint of millionths of a dollar, for example 25_000_000n for $25, not 25."],

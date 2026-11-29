@@ -10,6 +10,8 @@ export const BASE_PAYEE = "0x000000000000000000000000000000000000ba5e" as Addres
 export const ASSET = "0x00000000000000000000000000000000000ca5a0" as Address;
 export const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" as Address;
 export const SAPR = "0x00000000000000000000000000000000000005a9" as Address;
+// The chains Sapper's API lists, as it lists them.
+export const CHAINS = [[99901, "Elysium"], [4663, "Robinhood Chain"], [8453, "Base"], [42161, "Arbitrum One"], [1, "Ethereum"]] as const;
 
 type Order = { id: string; target: string; status: string; severity: string | null; sealedTo: string; disclosure: string | null; paymentTx: Hex | null };
 
@@ -111,7 +113,7 @@ export function fakeApi(options: FakeOptions = {}) {
   async function handle(method: string, path: string, query: URLSearchParams, headers: Record<string, string>, body: any): Promise<Response> {
     const answer = Object.entries(options.answers ?? {}).find(([pattern]) => new RegExp(`^${pattern}$`).test(path));
     if (answer) return answer[1]();
-    if (method === "GET" && path === "/chains") return json({ settlement: chainId, chains: [{ id: chainId, name: elysium ? "Elysium" : "Robinhood Chain", settlement: true }] });
+    if (method === "GET" && path === "/chains") return json({ settlement: chainId, chains: CHAINS.map(([id, name]) => ({ id, name, settlement: id === chainId })) });
     let m = path.match(/^\/contracts\/(\d+)\/(0x[0-9a-fA-F]{40})$/);
     if (method === "GET" && m) {
       const address = m[2]!.toLowerCase();
