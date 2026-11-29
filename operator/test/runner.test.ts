@@ -493,6 +493,7 @@ test("info prints every amount in whole tokens, rounds minimums and bonds up, an
   expect(r.code).toBe(0);
   const info = JSON.parse(r.out);
   expect(info).toMatchObject({ minStake: "100 TUSD", operators: [{ stake: "100 TUSD" }] });
+  expect(info.prices).toEqual({ native: { symbol: "ETH", usd: 3000, decimals: 18 }, [net.contracts.bountyToken]: { usd: 1, decimals: 6 } });
   for (const bond of Object.values(info.bonds)) expect(bond).toMatch(/^[\d,]+(\.\d{1,2})? TUSD$/);
 
   expect(cli(["info"], { RPC_URL: url, SAPPER_GATE: "0x1234" })).toMatchObject({ code: 1, err: "SAPPER_GATE must be a contract address: 0x and 40 hex characters." });

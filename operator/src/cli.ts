@@ -5,7 +5,7 @@ import { z } from "zod";
 import pkg from "../package.json" with { type: "json" };
 import { sapperApi, scopesText } from "./api";
 import { breaker, checkBundle } from "./breaker";
-import { chainName, explain, operatorKey, sapperOn, tokens, tokensUp } from "./chain";
+import { chainName, explain, nativeSymbol, operatorKey, sapperOn, tokens, tokensUp } from "./chain";
 import { checker } from "./checker";
 import { bundle as bundleSchema, SEVERITIES, type Severity } from "./replay";
 
@@ -163,7 +163,10 @@ async function main() {
     // Minimums and bonds round up, so a stake of the amount shown meets them.
     const least = (v: bigint) => tokensUp(v, stakeToken);
     const operators = (net as { operators?: { stake?: string }[] }).operators?.map((o) => (o.stake === undefined ? o : { ...o, stake: tokens(BigInt(o.stake), stakeToken) }));
-    return print({ ...net, minStake: least(BigInt(net.minStake)), chainId: on.chainId, contracts, stakeToken, bonds: Object.fromEntries(Object.entries(bonds).map(([s, v]) => [s, least(v)])), ...(operators ? { operators } : {}) });
+    // The engine's price tables name the native token "eth" on every chain. Printed as "native" with its symbol, so
+    // HYPE's price on Elysium does not read as ether's.
+    const prices = net.prices && Object.fromEntries(Object.entries(net.prices).map(([k, p]) => (k.toLowerCase() === "eth" ? ["native", { symbol: nativeSymbol(net.chainId), ...p }] : [k, p])));
+    return print({ ...net, prices, minStake: least(BigInt(net.minStake)), chainId: on.chainId, contracts, stakeToken, bonds: Object.fromEntries(Object.entries(bonds).map(([s, v]) => [s, least(v)])), ...(operators ? { operators } : {}) });
   }
   if (role === "breaker" && command === "check") {
     const bundle = await readBundle();

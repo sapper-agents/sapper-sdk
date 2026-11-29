@@ -49,7 +49,7 @@ A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `A
 
 `sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses. It reads the terms from Sapper's API (`SAPPER_API`) and the contracts from `RPC_URL`'s chain, so it needs both. A read from the API that gets a 502 or 503 is retried once. `sapper-operator <command> --help` explains one command, and `--version` prints the version, with or without Bun.
 
-Amounts go in and come out in whole tokens, with the token's symbol: `checker stake 1000000` stakes 1,000,000 $SAPR, and `status` prints `"stake": "1,000,000 $SAPR"`. `info` rounds the minimum stake and the bonds up to two decimals, so a stake of the amount it shows meets them. Gas amounts in errors carry the chain's own token, HYPE on Elysium. Dates print in UTC, and the runner starts each log line with the time.
+Amounts go in and come out in whole tokens, with the token's symbol: `checker stake 1000000` stakes 1,000,000 $SAPR, and `status` prints `"stake": "1,000,000 $SAPR"`. `info` rounds the minimum stake and the bonds up to two decimals, so a stake of the amount it shows meets them. Its `prices` give each token's price in US dollars by address, and the native token's under `native`, with its symbol. Gas amounts in errors carry that symbol too: HYPE on Elysium. Dates print in UTC, and the runner starts each log line with the time.
 
 The kit sends transactions only to Sapper's contracts as the chain records them. It starts from the settlement gate in Sapper's deployment records for `RPC_URL`'s chain and reads the Checker network, the operator registry, the bounty pot, the stake token and the bonds from it; Sapper's API only lists the work. On a chain without a record, set `SAPPER_GATE` (or pass `--gate`, or `gate` in code) to the gate's address, and the kit refuses to start until you do.
 
@@ -156,7 +156,7 @@ The same format as sapper-replay:
 }
 ```
 
-`attacker` must have no transactions and no code at `forkBlock`, and no owner or admin role on the target. It starts with 1,000 ETH for gas and value. `target`, `chainId` and `forkBlock` must be the ones you claim with.
+`"eth"` names the chain's native token, HYPE on Elysium. `attacker` must have no transactions and no code at `forkBlock`, and no owner or admin role on the target. It starts with 1,000 of the native token for gas and value. `target`, `chainId` and `forkBlock` must be the ones you claim with.
 
 ## Use as a library
 
