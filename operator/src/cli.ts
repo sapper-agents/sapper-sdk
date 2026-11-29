@@ -3,9 +3,9 @@ import { parseArgs } from "node:util";
 import { parseUnits, type Address, type Hex } from "viem";
 import { z } from "zod";
 import pkg from "../package.json" with { type: "json" };
-import { sapperApi } from "./api";
-import { breaker } from "./breaker";
-import { explain, operatorKey, sapperOn, tokens } from "./chain";
+import { sapperApi, scopesText } from "./api";
+import { breaker, checkBundle } from "./breaker";
+import { chainName, explain, operatorKey, sapperOn, tokens, tokensUp } from "./chain";
 import { checker } from "./checker";
 import { bundle as bundleSchema, SEVERITIES, type Severity } from "./replay";
 
@@ -18,7 +18,7 @@ chain this kit has no record of, name the gate with SAPPER_GATE or --gate. Amoun
 
   sapper-operator info                      network terms from Sapper's API, with the contracts, stake token and
                                             bonds on RPC_URL's chain (needs SAPPER_API and RPC_URL)
-  sapper-operator scopes                    contracts open to the operator network, with their rules
+  sapper-operator scopes                    contracts open to the operator network, with their rules (JSON when piped)
 
   sapper-operator checker stake <amount>    stake into the Checker pool
   sapper-operator checker run [--state sapper-checker.json] [--from-block n]
@@ -28,7 +28,7 @@ chain this kit has no record of, name the gate with SAPPER_GATE or --gate. Amoun
 
   sapper-operator breaker agent [--uri <agent uri>]         mint an ERC-8004 agent for this key
   sapper-operator breaker register --agent <id> [--stake <amount>]
-  sapper-operator breaker check --bundle b.json  replay it as the Checkers will, with the contract's listed rules
+  sapper-operator breaker check --bundle b.json  replay it on this machine as the Checkers will; needs no key
   sapper-operator breaker claim --bundle b.json --title "..." --summary "..." [--severity High]
   sapper-operator breaker status [<findingId>]
   sapper-operator breaker close <findingId>
@@ -40,15 +40,15 @@ Run sapper-operator <command> --help for one command, and --version for the vers
 const KEY = "Needs OPERATOR_KEY and RPC_URL.";
 const HELP: Record<string, string> = {
   info: "sapper-operator info\n\nPrints the operator network's terms from Sapper's API (SAPPER_API), with Sapper's contracts, the stake token and the bonds read from the settlement gate on RPC_URL's chain. Needs RPC_URL, and SAPPER_GATE on a chain this kit has no record of.",
-  scopes: "sapper-operator scopes\n\nLists the contracts their owners opened to the operator network, with their rules, from Sapper's API (SAPPER_API).",
-  "checker stake": `sapper-operator checker stake <amount>\n\nStakes <amount> whole tokens, for example 1000 for 1,000 $SAPR, into the Checker pool. Checks the key's balance and the minimum stake first, then approves exactly that amount. ${KEY}`,
+  scopes: "sapper-operator scopes\n\nLists the contracts their owners opened to the operator network, with their rules, from Sapper's API (SAPPER_API). Prints JSON when its output is not a terminal.",
+  "checker stake": `sapper-operator checker stake <amount>\n\nStakes <amount> whole tokens, for example 1000000 for 1,000,000 $SAPR, into the Checker pool. sapper-operator info shows the minimum. Checks the key's balance and the minimum stake first, then approves exactly that amount. ${KEY}`,
   "checker run": `sapper-operator checker run [--state sapper-checker.json] [--from-block n]\n\nWatches for the rounds and dispute votes this key is drawn for, replays each on a fresh fork, commits and reveals. --state is where salts wait between commit and reveal, one runner per file. --from-block is where a new state file starts looking. ${KEY} It also reads SAPPER_API and the archive endpoints.`,
   "checker status": `sapper-operator checker status\n\nPrints this key's stake, stake waiting to leave, strikes, whether it can be drawn, and payments not yet collected. ${KEY}`,
   "checker collect": `sapper-operator checker collect\n\nMoves payments for verified work to this key's address. ${KEY}`,
   "checker leave": `sapper-operator checker leave\n\nStarts the exit cooldown on the whole stake. Run it again after the cooldown to take the stake out; each run says where the key stands. ${KEY}`,
   "breaker agent": `sapper-operator breaker agent [--uri <agent uri>]\n\nMints an ERC-8004 agent for this key on the identity registry the operator registry reads. ${KEY}`,
   "breaker register": `sapper-operator breaker register --agent <id> [--stake <amount>]\n\nRegisters this key behind the agent, staking <amount> whole tokens, or the registry's minimum stake. Checks the balance and the minimum first. ${KEY}`,
-  "breaker check": `sapper-operator breaker check --bundle b.json\n\nReplays the bundle as the Checkers will, with the contract's listed rules, and rates it. ${KEY}`,
+  "breaker check": "sapper-operator breaker check --bundle b.json\n\nReplays the bundle on a fresh fork as the Checkers will, with the contract's listed rules, and rates it. A contract that is not open to the operator network is replayed with the built-in rule alone. Needs no key and no operator registry: only an endpoint with the bundle's block (ARCHIVE_RPC_URL_<chain id>, ARCHIVE_RPC_URL or RPC_URL) and SAPPER_API.",
   "breaker claim": `sapper-operator breaker claim --bundle b.json --title "..." --summary "..." [--severity High]\n\nReplays the bundle, posts the bond, files the bundle sealed to Sapper, claims on chain and makes the Checker draw. ${KEY}`,
   "breaker status": `sapper-operator breaker status [<findingId>]\n\nPrints this operator's record, or one finding's status, bond and payments. ${KEY}`,
   "breaker close": `sapper-operator breaker close <findingId>\n\nFrees the claim slot of a finding that settled, was rejected or expired. ${KEY}`,
@@ -58,7 +58,8 @@ const HELP: Record<string, string> = {
 HELP.checker = Object.entries(HELP).filter(([k]) => k.startsWith("checker ")).map(([, v]) => v.split("\n")[0]).join("\n");
 HELP.breaker = Object.entries(HELP).filter(([k]) => k.startsWith("breaker ")).map(([, v]) => v.split("\n")[0]).join("\n");
 
-const print = (v: unknown) => console.log(JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x), 2));
+const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x), 2);
+const print = (v: unknown) => console.log(json(v));
 const fail = (message: string): never => {
   console.error(message);
   process.exit(1);
@@ -69,9 +70,22 @@ const stamped = (line: string) => console.log(`${new Date().toISOString()} ${lin
 
 // Never repeats the value: a URL may carry a key.
 function url(name: string, value: string | undefined) {
-  if (!value) return fail(`${name} is not set.`);
+  if (!value) return fail(`${name} is not set.${name === "RPC_URL" ? " Set it to an RPC endpoint for Elysium, Sapper's home chain, such as https://rpc.elysium.kinetiq.xyz." : ""}`);
   if (!URL.canParse(value) || !/^https?:$/.test(new URL(value).protocol)) fail(`${name} must be an http or https URL.`);
   return value;
+}
+
+function gateSetting(flag?: string) {
+  const gate = flag ?? process.env.SAPPER_GATE;
+  if (gate !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(gate)) fail(`${flag ? "--gate" : "SAPPER_GATE"} must be a contract address: 0x and 40 hex characters.`);
+  return gate as Address | undefined;
+}
+
+// The endpoints a replay reads past state from. RPC_URL is the last of them, and optional here.
+function archives() {
+  const archiveRpcs = Object.fromEntries(Object.entries(process.env).flatMap(([k, v]) => (/^ARCHIVE_RPC_URL_\d+$/.test(k) && v ? [[Number(k.slice(16)), url(k, v)]] : [])));
+  const archiveRpc = process.env.ARCHIVE_RPC_URL ? url("ARCHIVE_RPC_URL", process.env.ARCHIVE_RPC_URL) : undefined;
+  return { archiveRpcs, archiveRpc, rpc: process.env.RPC_URL ? url("RPC_URL", process.env.RPC_URL) : undefined };
 }
 
 function settings(gateFlag?: string) {
@@ -83,11 +97,8 @@ function settings(gateFlag?: string) {
   } catch (err) {
     return fail((err as Error).message);
   }
-  const gate = gateFlag ?? process.env.SAPPER_GATE;
-  if (gate !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(gate)) fail(`${gateFlag ? "--gate" : "SAPPER_GATE"} must be a contract address: 0x and 40 hex characters.`);
-  const archiveRpcs = Object.fromEntries(Object.entries(process.env).flatMap(([k, v]) => (/^ARCHIVE_RPC_URL_\d+$/.test(k) && v ? [[Number(k.slice(16)), url(k, v)]] : [])));
-  const archiveRpc = process.env.ARCHIVE_RPC_URL ? url("ARCHIVE_RPC_URL", process.env.ARCHIVE_RPC_URL) : undefined;
-  return { rpc: url("RPC_URL", process.env.RPC_URL), archiveRpc, archiveRpcs, key, gate: gate as Address | undefined };
+  const gate = gateSetting(gateFlag);
+  return { ...archives(), rpc: url("RPC_URL", process.env.RPC_URL), key, gate };
 }
 
 async function main() {
@@ -119,20 +130,49 @@ async function main() {
   if (asked) return console.log(HELP[name]);
   if ((role === "checker" || role === "breaker") && !command) return fail(`${HELP[role]}\n\nRun sapper-operator ${role} <command> --help for one command.`);
 
+  // What a command needs on its command line is checked before any setting, so a missing flag is named first.
+  if (role === "breaker" && (command === "check" || command === "claim")) {
+    if (!values.bundle) return fail(`--bundle is required: sapper-operator breaker ${command} --bundle bundle.json`);
+    if (command === "claim" && !values.title) return fail('--title is required: a one-line name for the finding, such as --title "Withdraw lost its owner check"');
+    if (command === "claim" && !values.summary) return fail("--summary is required: what the bundle does and what it takes from the contract");
+  }
+  const readBundle = async () => {
+    const file = Bun.file(values.bundle!);
+    if (!(await file.exists())) return fail(`No bundle at ${values.bundle}.`);
+    let raw: unknown;
+    try {
+      raw = await file.json();
+    } catch {
+      return fail(`${values.bundle} is not valid JSON.`);
+    }
+    return bundleSchema.parse(raw);
+  };
+
   const api = sapperApi(process.env.SAPPER_API ? url("SAPPER_API", process.env.SAPPER_API) : undefined);
-  if (role === "scopes") return print(await api.scopes());
+  if (role === "scopes") {
+    const scopes = await api.scopes();
+    return console.log(process.stdout.isTTY ? scopesText(scopes) : json(scopes));
+  }
   if (role === "info") {
     // The terms come from Sapper's API; the contracts, the stake token and the bonds the kit uses come from the chain.
+    const gate = gateSetting(values.gate);
+    const rpc = url("RPC_URL", process.env.RPC_URL);
     const net = await api.network();
-    const gate = values.gate ?? process.env.SAPPER_GATE;
-    const on = await sapperOn(url("RPC_URL", process.env.RPC_URL), gate as Address | undefined);
+    const on = await sapperOn(rpc, gate);
     const { stakeToken, bonds, ...contracts } = on.contracts;
-    const amount = (v: bigint) => tokens(v, stakeToken);
-    return print({ ...net, minStake: amount(BigInt(net.minStake)), chainId: on.chainId, contracts, stakeToken, bonds: Object.fromEntries(Object.entries(bonds).map(([s, v]) => [s, amount(v)])) });
+    // Minimums and bonds round up, so a stake of the amount shown meets them.
+    const least = (v: bigint) => tokensUp(v, stakeToken);
+    const operators = (net as { operators?: { stake?: string }[] }).operators?.map((o) => (o.stake === undefined ? o : { ...o, stake: tokens(BigInt(o.stake), stakeToken) }));
+    return print({ ...net, minStake: least(BigInt(net.minStake)), chainId: on.chainId, contracts, stakeToken, bonds: Object.fromEntries(Object.entries(bonds).map(([s, v]) => [s, least(v)])), ...(operators ? { operators } : {}) });
+  }
+  if (role === "breaker" && command === "check") {
+    const bundle = await readBundle();
+    const check = await checkBundle({ ...archives(), api }, bundle);
+    if (!check.open) console.error(`${bundle.target} on ${chainName(bundle.chainId)} is not open to outside operators, so this replay used the built-in rule alone. It cannot be claimed until its owner opens it to the operator network.`);
+    return print(check);
   }
 
   const opts = { ...settings(values.gate), api };
-  const readBundle = async () => bundleSchema.parse(await Bun.file(values.bundle ?? fail("--bundle is required")).json());
 
   if (role === "checker") {
     const fromBlock = values["from-block"];
@@ -146,7 +186,7 @@ async function main() {
     }
     if (command === "collect") return print({ collected: tokens(await c.collect(), await c.bountyToken()) });
     if (command === "stake") {
-      const amount = parseUnits(arg ?? fail("Give the amount to stake, in whole tokens: sapper-operator checker stake 1000"), c.contracts.stakeToken.decimals);
+      const amount = parseUnits(arg ?? fail("Give the amount to stake, in whole tokens: sapper-operator checker stake 1000000"), c.contracts.stakeToken.decimals);
       return print({ staked: stake(amount), tx: (await c.stake(amount)).transactionHash });
     }
     const left: { step: string; amount?: bigint; unlockAt?: number } = await c.leave();
@@ -158,14 +198,13 @@ async function main() {
   const units = (v: string) => parseUnits(v, b.contracts.stakeToken.decimals);
   if (command === "agent") return print({ agentId: await b.createAgent(values.uri) });
   if (command === "register") return print({ tx: (await b.register(BigInt(values.agent ?? fail("--agent is required")), values.stake ? units(values.stake) : undefined)).transactionHash });
-  if (command === "check") return print(await b.preflight(await readBundle()));
   if (command === "claim") {
     const bundle = await readBundle();
     const check = await b.preflight(bundle);
     if (!check.confirmed) fail(`The bundle does not reproduce here: ${check.reason}. Claiming it would cost the bond and part of the stake.`);
     const severity = (values.severity ?? check.severity) as Severity;
     if (!SEVERITIES.includes(severity)) fail(`--severity is one of ${SEVERITIES.join(", ")}`);
-    return print(await b.claim(bundle, { title: values.title ?? fail("--title is required"), summary: values.summary ?? fail("--summary is required"), severity }));
+    return print(await b.claim(bundle, { title: values.title!, summary: values.summary!, severity }));
   }
   if (command === "status") {
     const bounty = await b.bountyToken();

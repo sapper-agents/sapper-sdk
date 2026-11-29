@@ -5,9 +5,9 @@ import { createPublicClient, createTestClient, createWalletClient, encodeFunctio
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import pkg from "../package.json" with { type: "json" };
 import { checkerNetAbi, gateAbi } from "../src/abi";
-import { boxKeypair, seal, type Api, type Network, type ReplayPackage } from "../src/api";
+import { boxKeypair, sapperApi, scopesText, seal, type Api, type Network, type ReplayPackage } from "../src/api";
 import { ERRORS } from "../src/abi";
-import { connect, explain, forkFor, GATES, sapperOn } from "../src/chain";
+import { connect, explain, forkFor, GATES, nativeSymbol, sapperOn, tokensUp } from "../src/chain";
 import { breaker } from "../src/breaker";
 import { checker } from "../src/checker";
 import { ANVIL_VERSION, assertAnvil, ballot, bundleHash, commitmentOf, evaluate, fork, FORK_GAS_LIMITS, mined, rate, replay, resultHash, rootCause, timelockRoles, UNAVAILABLE, type Bundle, type Measurement, type Rule } from "../src/replay";
@@ -452,6 +452,89 @@ test("a dispute ballot keeps, lowers or rejects as a duplicate", () => {
   expect(ballot("Low", "Critical", false)).toEqual({ ruling: "Keep", severity: "Low" });
 });
 
+// Sapper's API in this process, answering `answer` by path; the CLI then runs without blocking it.
+async function standIn(answer: (path: string) => Response, args: string[], env: Record<string, string>) {
+  const server = Bun.serve({ port: 0, fetch: (req) => answer(new URL(req.url).pathname) });
+  try {
+    const p = Bun.spawn(["bun", new URL("../src/cli.ts", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env, SAPPER_API: `http://127.0.0.1:${server.port}` }, stdout: "pipe", stderr: "pipe" });
+    return { code: await p.exited, out: await new Response(p.stdout).text(), err: (await new Response(p.stderr).text()).trim() };
+  } finally {
+    server.stop(true);
+  }
+}
+
+test("breaker check replays a bundle with no key and no operator registry, and claiming says the network is not open", async () => {
+  expect((await sapperOn(url, net.contracts.gate)).contracts.operators).toBeNull();
+  const bundle = await drain(parseEther("12"));
+  const file = `${tmpdir()}/sapper-bundle-${process.pid}.json`;
+  await Bun.write(file, JSON.stringify(bundle));
+  const network = (path: string) => (path === "/operators" ? Response.json(net) : path === "/operators/scopes" ? Response.json({ scopes: [] }) : new Response("404 Not Found", { status: 404 }));
+
+  const r = await standIn(network, ["breaker", "check", "--bundle", file], { RPC_URL: url });
+  expect(r.code).toBe(0);
+  expect(JSON.parse(r.out)).toMatchObject({ open: false, confirmed: true, severity: "Critical" });
+  expect(r.err).toBe(`${proxy} on Robinhood Chain is not open to outside operators, so this replay used the built-in rule alone. It cannot be claimed until its owner opens it to the operator network.`);
+
+  const status = await standIn(network, ["breaker", "status"], asMe());
+  expect(status).toMatchObject({ code: 1, err: "The operator network is not open yet: Sapper's settlement gate on Robinhood Chain names no operator registry. `breaker check` replays a bundle without it." });
+  const op = await breaker({ rpc: url, key: KEYS[OTHER]!, api, gate: net.contracts.gate, log: quiet });
+  await expect(op.register(1n)).rejects.toThrow("The operator network is not open yet");
+
+  // The flags a command needs are named before any setting or file.
+  expect(cli(["breaker", "check"])).toMatchObject({ code: 1, err: "--bundle is required: sapper-operator breaker check --bundle bundle.json" });
+  expect(cli(["breaker", "claim", "--bundle", file])).toMatchObject({ code: 1, err: '--title is required: a one-line name for the finding, such as --title "Withdraw lost its owner check"' });
+  expect(cli(["breaker", "check", "--bundle", `${file}.missing`])).toMatchObject({ code: 1, err: `No bundle at ${file}.missing.` });
+  expect(await standIn(network, ["breaker", "check", "--bundle", file], {})).toMatchObject({ code: 1, err: "No endpoint is set for Robinhood Chain. Set ARCHIVE_RPC_URL_4663 to an endpoint with past state on chain 4663." });
+}, 60_000);
+
+test("info prints every amount in whole tokens, rounds minimums and bonds up, and checks SAPPER_GATE", async () => {
+  const terms = { ...net, minStake: "99999999", operators: [{ address: address(KEEPER), role: "checker", stake: "100000000" }] };
+  const r = await standIn((path) => (path === "/operators" ? Response.json(terms) : new Response("404 Not Found", { status: 404 })), ["info"], { RPC_URL: url, SAPPER_GATE: net.contracts.gate });
+  expect(r.code).toBe(0);
+  const info = JSON.parse(r.out);
+  expect(info).toMatchObject({ minStake: "100 TUSD", operators: [{ stake: "100 TUSD" }] });
+  for (const bond of Object.values(info.bonds)) expect(bond).toMatch(/^[\d,]+(\.\d{1,2})? TUSD$/);
+
+  expect(cli(["info"], { RPC_URL: url, SAPPER_GATE: "0x1234" })).toMatchObject({ code: 1, err: "SAPPER_GATE must be a contract address: 0x and 40 hex characters." });
+  expect(cli(["info"], { SAPPER_API: "http://127.0.0.1:9" })).toMatchObject({ code: 1, err: "RPC_URL is not set. Set it to an RPC endpoint for Elysium, Sapper's home chain, such as https://rpc.elysium.kinetiq.xyz." });
+
+  const sapr = { symbol: "SAPR", decimals: 18 };
+  expect([999999999999999999999996n, 499999999999999999999998n, 1234560000000000000n, 1500000000000000000n, 0n].map((v) => tokensUp(v, sapr))).toEqual(["1,000,000 $SAPR", "500,000 $SAPR", "1.24 $SAPR", "1.5 $SAPR", "0 $SAPR"]);
+  expect([nativeSymbol(99901), nativeSymbol(4663), (await sapperOn(url, net.contracts.gate)).chain.nativeCurrency.symbol]).toEqual(["HYPE", "ETH", "ETH"]);
+}, 60_000);
+
+test("scopes says when nothing is open on a terminal, and prints JSON when piped", async () => {
+  expect(scopesText([])).toBe("No contracts are open to outside operators yet.");
+  expect(JSON.parse(scopesText([{ target: proxy, chainId: CHAIN_ID, since: 1, rulesRoot: `0x${"00".repeat(32)}`, rules: [], watchTokens: [] }]))).toHaveLength(1);
+  const piped = await standIn((path) => (path === "/operators/scopes" ? Response.json({ scopes: [] }) : new Response("404 Not Found", { status: 404 })), ["scopes"], {});
+  expect(piped).toMatchObject({ code: 0, out: "[]\n" });
+});
+
+test("a read from Sapper's API is sent once more after a 502 or 503, and a POST never is", async () => {
+  let answers: number[] = [];
+  const seen: string[] = [];
+  const flaky = sapperApi("https://api.test", async (input, init) => {
+    seen.push(`${init?.method ?? "GET"} ${new URL(input).pathname}`);
+    const status = answers.shift()!;
+    return status === 200 ? Response.json({ scopes: [] }) : new Response("<html>Bad gateway</html>", { status });
+  }, 0);
+  const run = (statuses: number[], call: () => Promise<unknown>) => {
+    answers = statuses;
+    seen.length = 0;
+    return call().catch((e: Error) => e.message);
+  };
+  for (const first of [502, 503]) {
+    expect(await run([first, 200], () => flaky.scopes())).toEqual([]);
+    expect(seen).toEqual(["GET /operators/scopes", "GET /operators/scopes"]);
+  }
+  expect(await run([503, 503], () => flaky.scopes())).toBe("Sapper's API at https://api.test answered 503 without JSON");
+  expect(seen).toHaveLength(2);
+  expect(await run([500, 200], () => flaky.scopes())).toBe("Sapper's API at https://api.test answered 500 without JSON");
+  expect(seen).toHaveLength(1);
+  expect(await run([503, 200], () => flaky.file({ findingId: "0x01", operator: address(ME), sealed: "", signature: "0x" }))).toBe("Sapper's API at https://api.test answered 503 without JSON");
+  expect(seen).toEqual(["POST /operators/claims"]);
+});
+
 test("preflight replays with the rules and watch tokens the contract is listed with", async () => {
   const operators = await deploy(CONTRACTS, "SapperOperators.sol", "SapperOperators", [net.contracts.gate, address(GOV)]);
   const gateAbiFull = (await Bun.file(new URL("SapperSettlementGate.sol/SapperSettlementGate.json", CONTRACTS)).json()).abi as Abi;
@@ -550,7 +633,10 @@ test("the npm launcher hands the command to bun, passes its exit code back, and 
   };
   expect(launch(["--version"])).toMatchObject({ code: 0, out: `${pkg.version}\n` });
   expect(launch(["frobnicate"])).toMatchObject({ code: 1, err: 'Unknown command "frobnicate". Run sapper-operator --help.' });
-  expect(launch(["--version"], { BUN: "/nonexistent/bun" })).toMatchObject({ code: 1, out: "", err: "sapper-operator runs on Bun 1.3 or later: https://bun.sh" });
+  // The version is read from package.json, so it needs no Bun.
+  expect(launch(["--version"], { BUN: "/nonexistent/bun" })).toMatchObject({ code: 0, out: `${pkg.version}\n` });
+  expect(launch(["--help"], { BUN: "/nonexistent/bun" })).toMatchObject({ code: 1, out: "", err: "sapper-operator runs on Bun 1.3 or later: https://bun.sh\nBUN is set to /nonexistent/bun, which is not a Bun executable. Point it at one, or unset it to use bun from PATH." });
+  expect(launch(["--help"], { PATH: "/usr/bin:/bin" })).toMatchObject({ code: 1, out: "", err: "sapper-operator runs on Bun 1.3 or later: https://bun.sh" });
 });
 
 test("one runner per state file: a second refuses in one line, and a dead runner's lock is taken over", async () => {

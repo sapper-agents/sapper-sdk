@@ -35,6 +35,9 @@ export const replayInputs = z.object(inputs);
 // reads them, keys lowercased, so the rubric finds each asset's price.
 export const replayPackage = z.object({ bundle: z.unknown(), ...inputs, prices: priceTable });
 
+/** What `scopes` prints on a terminal: a sentence when nothing is open, else the list as JSON. */
+export const scopesText = (scopes: WatchedScope[]) => (scopes.length ? JSON.stringify(scopes, null, 2) : "No contracts are open to outside operators yet.");
+
 export const packageMessage = (findingId: string, key: string, issued: string) => `Sapper replay package\nFinding: ${findingId}\nKey: ${key}\nIssued: ${issued}`;
 export const claimMessage = (findingId: string, digest: string) => `Sapper operator claim\nFinding: ${findingId}\nBundle: ${digest}`;
 
@@ -56,15 +59,22 @@ export class ApiError extends Error {
   }
 }
 
-export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch = fetch) {
+export function sapperApi(base = "https://api.sapperagents.com", fetcher: Fetch = fetch, retryMs = 1_000) {
   // Scheme and host only in messages: a URL can carry credentials.
   const at = URL.canParse(base) ? new URL(base).origin : base;
   const call = async <T>(path: string, body?: unknown): Promise<T> => {
-    const init: RequestInit = { signal: AbortSignal.timeout(30_000), ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) };
+    const init = (): RequestInit => ({ signal: AbortSignal.timeout(30_000), ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     let res: Response;
     let text: string;
     try {
-      res = await fetcher(`${base.replace(/\/$/, "")}${path}`, init);
+      res = await fetcher(`${base.replace(/\/$/, "")}${path}`, init());
+      // A read is sent once more when the API's proxy answers 502 or 503, as it does while the API restarts. A POST
+      // is not: it may have been taken.
+      if (body === undefined && (res.status === 502 || res.status === 503)) {
+        await res.body?.cancel();
+        await Bun.sleep(retryMs);
+        res = await fetcher(`${base.replace(/\/$/, "")}${path}`, init());
+      }
       text = await res.text();
     } catch (err) {
       const timedOut = err instanceof Error && err.name === "TimeoutError";

@@ -1,13 +1,40 @@
 import { keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { checkerNetAbi, gateAbi, GATE_STATUS, identityAbi, operatorsAbi, potAbi, SEVERITY_NAME } from "./abi";
-import { claimMessage, replayInputs, seal, type Api } from "./api";
-import { connect, explain, forkFor, tokens } from "./chain";
+import { claimMessage, replayInputs, seal, type Api, type WatchedScope } from "./api";
+import { chainName, connect, explain, forkFor, tokens, type ArchiveOptions } from "./chain";
 import { bundle as bundleSchema, bundleHash, priceTable, rate, replay, SEVERITY, type Bundle, type Severity } from "./replay";
 
 // `gate` is Sapper's settlement gate, for a chain this kit has no record of.
 const text = explain;
 
 export type BreakerOptions = { rpc: string; archiveRpcs?: Record<number, string>; archiveRpc?: string; key: Hex; api: Api; gate?: Address; log?: (line: string) => void };
+
+const listing = (scopes: WatchedScope[], b: Bundle) => scopes.find((s) => s.target.toLowerCase() === b.target && s.chainId === b.chainId);
+
+// Replays the bundle on a fresh fork with the contract's listed rules and watch tokens, or the built-in rule alone
+// when it is not listed, and rates it with Sapper's price table.
+async function measure(opts: ArchiveOptions, b: Bundle, listed: WatchedScope | undefined, prices: unknown) {
+  const { rules, watchTokens } = listed ? replayInputs.parse(listed) : { rules: [], watchTokens: [] };
+  const lab = await forkFor(opts, b);
+  try {
+    const m = await replay(lab, b, rules, watchTokens);
+    return { confirmed: m.confirmed, reason: m.reason, ...rate(b, m, rules, priceTable.parse(prices)), measurement: m };
+  } finally {
+    await lab.stop();
+  }
+}
+
+/**
+ * Replays a bundle on this machine as the Checkers will. Needs no key and no operator registry: only an endpoint with
+ * the bundle's block and Sapper's API, for the contract's rules and the price table. `open` says whether the contract
+ * is open to the operator network; when it is not, only the built-in rule applies and the finding cannot be claimed.
+ */
+export async function checkBundle(opts: ArchiveOptions & { api: Api }, raw: Bundle) {
+  const b = bundleSchema.parse(raw);
+  const [net, scopes] = await Promise.all([opts.api.network(), opts.api.scopes()]);
+  const listed = listing(scopes, b);
+  return { open: Boolean(listed), ...(await measure(opts, b, listed, net.prices)) };
+}
 
 // One operator key that claims findings itself: register behind an ERC-8004 agent, bond a claim,
 // file its bundle sealed to Sapper's vault key, claim on chain and follow the payout.
@@ -16,21 +43,24 @@ export async function breaker(opts: BreakerOptions) {
   const session = await connect(opts.rpc, opts.key, opts.gate);
   const { pub, address: me, contracts } = session;
   if (net.chainId !== session.chainId) throw new Error(`Sapper's API runs its operator network on chain ${net.chainId}, and RPC_URL serves chain ${session.chainId}.`);
-  if (!contracts.operators) throw new Error("This network has no operator registry yet.");
   const log = opts.log ?? console.log;
-  const registry = contracts.operators;
   const { gate, pot, stakeToken } = contracts;
+  // Registering, claiming and a claim's status need the operator registry; a replay does not.
+  const registry = () => {
+    if (contracts.operators) return contracts.operators;
+    throw new Error(`The operator network is not open yet: Sapper's settlement gate on ${chainName(session.chainId)} names no operator registry. \`breaker check\` replays a bundle without it.`);
+  };
 
-  const record = () => pub.readContract({ address: registry, abi: operatorsAbi, functionName: "operatorOf", args: [me] });
+  const record = () => pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "operatorOf", args: [me] });
 
   // Mints an agent on the identity registry the gate reads. Skip it if this key already owns one.
   async function createAgent(agentURI?: string) {
-    const identity = await pub.readContract({ address: registry, abi: operatorsAbi, functionName: "identity" });
+    const identity = await pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "identity" });
     const receipt = await session.send(identity, identityAbi, "register", agentURI ? [agentURI] : []);
     return parseEventLogs({ abi: identityAbi, logs: receipt.logs, eventName: "Transfer" })[0]!.args.tokenId;
   }
 
-  const minStake = () => pub.readContract({ address: registry, abi: operatorsAbi, functionName: "minStake" });
+  const minStake = () => pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "minStake" });
 
   // The stake goes in only when the key holds it and it reaches the registry's minimum. The registry is approved for
   // exactly this amount.
@@ -45,30 +75,23 @@ export async function breaker(opts: BreakerOptions) {
   async function register(agentId: bigint, amount?: bigint) {
     const stake = amount ?? (await minStake());
     await checkStake(stake, 0n);
-    await session.approve(stakeToken.address, registry, stake);
-    return session.send(registry, operatorsAbi, "register", [agentId, stake]);
+    await session.approve(stakeToken.address, registry(), stake);
+    return session.send(registry(), operatorsAbi, "register", [agentId, stake]);
   }
 
   async function addStake(amount: bigint) {
     await checkStake(amount, (await record()).stake);
-    await session.approve(stakeToken.address, registry, amount);
-    return session.send(registry, operatorsAbi, "addStake", [amount]);
+    await session.approve(stakeToken.address, registry(), amount);
+    return session.send(registry(), operatorsAbi, "addStake", [amount]);
   }
 
-  // Replays the bundle the way a Checker will, with the rules and watch tokens the contract is listed with, and
-  // rates it with Sapper's price table.
+  // Replays the bundle the way a Checker will, with the rules and watch tokens the contract is listed with, before a
+  // claim. A contract that is not open to the operator network is refused before the replay.
   async function preflight(raw: Bundle) {
     const b = bundleSchema.parse(raw);
-    const listed = (await opts.api.scopes()).find((s) => s.target.toLowerCase() === b.target && s.chainId === b.chainId);
+    const listed = listing(await opts.api.scopes(), b);
     if (!listed) throw new Error(`${b.target} on chain ${b.chainId} is not open to the operator network.`);
-    const { rules, watchTokens } = replayInputs.parse(listed);
-    const lab = await forkFor(opts, b);
-    try {
-      const m = await replay(lab, b, rules, watchTokens);
-      return { confirmed: m.confirmed, reason: m.reason, ...rate(b, m, rules, priceTable.parse(net.prices)), measurement: m };
-    } finally {
-      await lab.stop();
-    }
+    return measure(opts, b, listed, net.prices);
   }
 
   // Bonds, files and claims. The claimed severity sets the bond and caps what the finding pays; a
@@ -77,11 +100,11 @@ export async function breaker(opts: BreakerOptions) {
   async function claim(raw: Bundle, about: { title: string; summary: string; severity: Severity }) {
     const b = bundleSchema.parse(raw);
     const hash = bundleHash(b);
-    const findingId = await pub.readContract({ address: registry, abi: operatorsAbi, functionName: "findingIdOf", args: [me, hash] });
-    if (!(await pub.readContract({ address: registry, abi: operatorsAbi, functionName: "isOpen", args: [b.target, BigInt(b.chainId)] }))) {
+    const findingId = await pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "findingIdOf", args: [me, hash] });
+    if (!(await pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "isOpen", args: [b.target, BigInt(b.chainId)] }))) {
       throw new Error("The owner has not opened this contract to the operator network.");
     }
-    if (!(await pub.readContract({ address: registry, abi: operatorsAbi, functionName: "canClaim", args: [me] }))) {
+    if (!(await pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "canClaim", args: [me] }))) {
       throw new Error("This operator cannot claim now: check its stake, its open claims and that it still owns its agent.");
     }
 
@@ -108,7 +131,7 @@ export async function breaker(opts: BreakerOptions) {
     }
     log(`filed the sealed bundle for ${findingId}`);
 
-    const receipt = await session.send(registry, operatorsAbi, "claim", [b.target, BigInt(b.chainId), BigInt(b.forkBlock), hash]);
+    const receipt = await session.send(registry(), operatorsAbi, "claim", [b.target, BigInt(b.chainId), BigInt(b.forkBlock), hash]);
     log(`claimed ${findingId} in ${receipt.transactionHash}`);
     await draw(findingId);
     return { findingId, bundleHash: hash, tx: receipt.transactionHash };
@@ -133,7 +156,7 @@ export async function breaker(opts: BreakerOptions) {
     const [g, bond, claimed, unpaid, bondCredit] = await Promise.all([
       pub.readContract({ address: gate, abi: gateAbi, functionName: "finding", args: [findingId] }),
       pub.readContract({ address: gate, abi: gateAbi, functionName: "bondOf", args: [findingId, me] }),
-      pub.readContract({ address: registry, abi: operatorsAbi, functionName: "claimOf", args: [findingId] }),
+      pub.readContract({ address: registry(), abi: operatorsAbi, functionName: "claimOf", args: [findingId] }),
       pub.readContract({ address: pot, abi: potAbi, functionName: "earningsOf", args: [me] }),
       pub.readContract({ address: gate, abi: gateAbi, functionName: "bondCredit", args: [me] }),
     ]);
@@ -142,7 +165,7 @@ export async function breaker(opts: BreakerOptions) {
   }
 
   // Frees the claim slot once the gate is done with the finding. Anyone may send it.
-  const close = (findingId: Hex) => session.send(registry, operatorsAbi, "close", [findingId]);
+  const close = (findingId: Hex) => session.send(registry(), operatorsAbi, "close", [findingId]);
 
   // Moves bounty payments and returned bonds to this key's own address.
   async function withdraw() {
@@ -155,8 +178,8 @@ export async function breaker(opts: BreakerOptions) {
     return { paid: unpaid, bondReturned: bondCredit };
   }
 
-  const requestUnregister = () => session.send(registry, operatorsAbi, "requestUnregister");
-  const unregister = () => session.send(registry, operatorsAbi, "unregister");
+  const requestUnregister = () => session.send(registry(), operatorsAbi, "requestUnregister");
+  const unregister = () => session.send(registry(), operatorsAbi, "unregister");
 
   return { address: me as Address, network: net, contracts, bountyToken: session.bountyToken, record, createAgent, register, addStake, preflight, claim, draw, track, close, withdraw, requestUnregister, unregister };
 }

@@ -250,14 +250,15 @@ jobs:
           npm i --no-audit --no-fund "$RUNNER_TEMP"/packs/sapper-agents-mcp-*.tgz
           npx sapper-mcp --version
           npx sapper-mcp --help
-      - name: the operator kit starts from its tarball on Bun, and says what it needs without Bun
+      - name: the operator kit starts from its tarball on Bun, prints its version without Bun, and says what else needs Bun
         run: |
           mkdir "$RUNNER_TEMP/operator" && cd "$RUNNER_TEMP/operator" && npm init -y > /dev/null
           npm i --no-audit --no-fund "$RUNNER_TEMP"/packs/sapper-agents-operator-*.tgz
           npx sapper-operator --version
           npx sapper-operator --help
-          out=$(BUN=/nonexistent/bun npx sapper-operator --version 2>&1) && exit 1
-          test "$out" = "sapper-operator runs on Bun 1.3 or later: https://bun.sh"
+          test "$(BUN=/nonexistent/bun npx sapper-operator --version)" = "$(node -p 'require("@sapper-agents/operator/package.json").version')"
+          out=$(BUN=/nonexistent/bun npx sapper-operator --help 2>&1) && exit 1
+          test "$out" = "$(printf '%s\n%s' 'sapper-operator runs on Bun 1.3 or later: https://bun.sh' 'BUN is set to /nonexistent/bun, which is not a Bun executable. Point it at one, or unset it to use bun from PATH.')"
       - name: npx hardhat sapper loads from its tarball in a new Hardhat 3 project
         run: |
           mkdir "$RUNNER_TEMP/hardhat" && cd "$RUNNER_TEMP/hardhat" && npm init -y > /dev/null && npm pkg set type=module

@@ -11,13 +11,23 @@ export type Session = Awaited<ReturnType<typeof connect>>;
 // key at other contracts.
 export const GATES: Record<number, Address> = { 4663: "0xa370f7ef57772ca1371c7646501028baedc5e519", 99901: "0xa370f7ef57772ca1371c7646501028baedc5e519" };
 
-const NAMES: Record<number, string> = { 4663: "Robinhood Chain", 99901: "Elysium", 999: "HyperEVM", 8453: "Base" };
+const NAMES: Record<number, string> = { 99901: "Elysium", 4663: "Robinhood Chain", 8453: "Base", 42161: "Arbitrum One", 1: "Ethereum", 999: "HyperEVM" };
 export const chainName = (id: number) => NAMES[id] ?? `chain ${id}`;
+// What gas is paid in, for the amounts viem words in its errors. Chains not named here pay in ether.
+const NATIVE: Record<number, string> = { 99901: "HYPE", 999: "HYPE", 998: "HYPE" };
+export const nativeSymbol = (id: number) => NATIVE[id] ?? "ETH";
 
 /** A token amount in whole tokens with the token's symbol, for example "1,000 $SAPR" or "2.5 USDC". */
 export function tokens(amount: bigint, token: { symbol: string; decimals: number }) {
   const [whole, frac] = formatUnits(amount, token.decimals).split(".");
   return `${BigInt(whole!).toLocaleString("en-US")}${frac ? `.${frac}` : ""} ${token.symbol === "SAPR" ? "$SAPR" : token.symbol}`;
+}
+
+/** A minimum or a bond in whole tokens, rounded up to two decimals, so holding the amount shown is always enough. */
+export function tokensUp(amount: bigint, token: { symbol: string; decimals: number }) {
+  if (token.decimals <= 2) return tokens(amount, token);
+  const cent = 10n ** BigInt(token.decimals - 2);
+  return tokens(((amount + cent - 1n) / cent) * cent, token);
 }
 
 // secp256k1's group order: a private key is a number from 1 to this, exclusive.
@@ -76,13 +86,14 @@ export function unanswered(err: unknown) {
 // A failure to reach an endpoint, named by the setting that holds it and the endpoint's scheme and host.
 const unreachable = (setting: string, url: string, err: unknown) => new Error(`${setting} (${origin(url)}) failed: ${explain(err)}`);
 
-export type ArchiveOptions = { rpc: string; archiveRpc?: string; archiveRpcs?: Record<number, string> };
+export type ArchiveOptions = { rpc?: string; archiveRpc?: string; archiveRpcs?: Record<number, string> };
 
 // The endpoint a bundle's fork reads from, and the setting that names it.
 export function archiveFor(o: ArchiveOptions, chainId: number) {
   if (o.archiveRpcs?.[chainId]) return { url: o.archiveRpcs[chainId]!, setting: `ARCHIVE_RPC_URL_${chainId}` };
   if (o.archiveRpc) return { url: o.archiveRpc, setting: "ARCHIVE_RPC_URL" };
-  return { url: o.rpc, setting: "RPC_URL" };
+  if (o.rpc) return { url: o.rpc, setting: "RPC_URL" };
+  throw new Error(`No endpoint is set for ${chainName(chainId)}. Set ARCHIVE_RPC_URL_${chainId} to an endpoint with past state on chain ${chainId}.`);
 }
 
 // A fork at the bundle's pinned block, after checking that its endpoint serves the bundle's chain and still has the
@@ -121,7 +132,7 @@ export async function sapperOn(rpc: string, gate?: Address) {
   if (!at) throw new Error(`This kit has no record of Sapper's contracts on chain ${chainId}. Pass the settlement gate's address there (SAPPER_GATE or --gate) to use them.`);
   const where = chainName(chainId);
   const named = gate ? `SAPPER_GATE (${at})` : `The settlement gate this kit records, ${at},`;
-  const chain = { id: chainId, name: where, nativeCurrency: { name: "Gas", symbol: "GAS", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as const;
+  const chain = { id: chainId, name: where, nativeCurrency: { name: nativeSymbol(chainId), symbol: nativeSymbol(chainId), decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as const;
   const pub = createPublicClient({ chain, transport: http(rpc, { timeout: 30_000 }), pollingInterval: 500 }) as PublicClient;
   const read = <T>(p: Promise<T>) => p.catch((err) => Promise.reject(failed(err)));
 
