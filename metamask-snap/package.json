@@ -49,7 +49,7 @@
     "playwright-core": "1.65.1",
     "ts-jest": "29.4.15",
     "typescript": "5.9.3",
-    "viem": "2.58.4"
+    "viem": "2.58.6"
   },
   "overrides": {
     "@metamask/snaps-execution-environments": "11.3.3",
