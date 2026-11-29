@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shows whether an Elysium contract you are about to use is watched by Sapper, and what its bounty pot holds.",
   "proposedName": "Sapper",
   "repository": {
@@ -8,7 +8,7 @@
     "directory": "metamask-snap"
   },
   "source": {
-    "shasum": "UU4t5ln9WqS/rE+roCBEvi4hBrHSlBo4+OqIQLMLxQA=",
+    "shasum": "zIlXk/dxP2tAlL92NUmzbuQekXngT2/qoG+/EKJQHtc=",
     "location": {
       "npm": {
         "filePath": "dist/bundle.js",

@@ -28,8 +28,8 @@ npx /path/to/sapper-sdk/mcp --help
 Or pack it and run the tarball from anywhere:
 
 ```sh
-cd sapper-sdk/mcp && npm pack    # writes sapper-agents-mcp-0.2.0.tgz
-npx --package /path/to/sapper-agents-mcp-0.2.0.tgz sapper-mcp --help
+cd sapper-sdk/mcp && npm pack    # writes sapper-agents-mcp-*.tgz
+npx --package /path/to/sapper-agents-mcp-*.tgz sapper-mcp --help
 ```
 
 From a clone, use `npx /path/to/sapper-sdk/mcp` wherever this README says `npx @sapper-agents/mcp`.

@@ -1,6 +1,6 @@
 {
   "name": "@sapper-agents/operator",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run a Sapper Checker that replays findings and votes on them, or claim findings as a Breaker operator.",
   "license": "MIT",
   "type": "module",

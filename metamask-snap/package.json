@@ -1,6 +1,6 @@
 {
   "name": "@sapper-agents/snap",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See in MetaMask whether an Elysium contract is watched by Sapper and what its bounty pot holds.",
   "homepage": "https://sapperagents.com",
   "repository": {

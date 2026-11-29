@@ -14,7 +14,7 @@ import { preflight, type Io } from "../run.js";
 import type { SapperConfig, SapperFailOn, SapperLane, SapperPayWith } from "../types.js";
 
 const PLUGIN = "hardhat-sapper";
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 
 type Args = { file?: string; failOn?: string; maxPrice?: string; apiUrl?: string; payWith?: string; lane?: string; chainId?: string; approvePermit2?: boolean; noCompile: boolean };
 type Payment = { maxPrice: string; payWith?: string; lane?: string; approve?: boolean };

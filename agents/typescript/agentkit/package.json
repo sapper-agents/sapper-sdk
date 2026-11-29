@@ -1,6 +1,6 @@
 {
   "name": "@sapper-agents/agentkit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sapper actions for Coinbase AgentKit: check a contract's public watch status before touching it, and buy a one-off scan of a contract your agent controls.",
   "type": "module",
   "main": "./dist/index.js",
@@ -48,7 +48,7 @@
   "license": "MIT",
   "author": "Sapper <hello@sapperagents.com>",
   "dependencies": {
-    "@sapper-agents/client": "^0.1.0",
+    "@sapper-agents/client": "^0.1.1",
     "zod": "^3.23.8"
   },
   "peerDependencies": {

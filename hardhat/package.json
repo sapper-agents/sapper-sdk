@@ -1,6 +1,6 @@
 {
   "name": "@sapper-agents/hardhat-sapper",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Hardhat 3 plugin: npx hardhat sapper deploys your contracts on a private fork, where Sapper attacks them against your rules.",
   "license": "MIT",
   "type": "module",

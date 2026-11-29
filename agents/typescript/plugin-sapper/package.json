@@ -1,6 +1,6 @@
 {
   "name": "@sapper-agents/plugin-sapper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sapper for ElizaOS: your agent knows whether Sapper watches a contract before it touches it, and can buy one-off scans of contracts its wallet controls.",
   "type": "module",
   "main": "./dist/index.js",
@@ -48,7 +48,7 @@
   "license": "MIT",
   "author": "Sapper <hello@sapperagents.com>",
   "dependencies": {
-    "@sapper-agents/client": "^0.1.0"
+    "@sapper-agents/client": "^0.1.1"
   },
   "peerDependencies": {
     "@elizaos/core": "^2.0.0",
