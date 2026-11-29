@@ -48,7 +48,7 @@
     "jest": "30.5.2",
     "playwright-core": "1.65.1",
     "ts-jest": "29.4.15",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "viem": "2.58.4"
   },
   "overrides": {
