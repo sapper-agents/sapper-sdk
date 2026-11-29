@@ -42,6 +42,8 @@ const status = await sapper.status("0x5FbDB2315678afecb367f032d93F642f64180aa3")
 
 For a watched contract, `pot` shows what the owner's bounty pot has available, locked and paid, with the bounty for each severity, and `lastScanAt` says when Sapper last scanned it.
 
+`status` checks the chain Sapper settles on unless you pass `{ chainId }`. `home()` lists the chains Sapper covers, and a chain outside them throws `SapperError("unsupported_chain")` with that list.
+
 ## Scan a contract you control
 
 A one-off scan is bought from a wallet that is the contract's owner, admin or default admin. The key stays in your process: only signatures leave it. `quote()` shows what a scan costs on each payment lane Sapper offers, for example "25 USDC on Elysium", before anything is signed.
@@ -60,14 +62,16 @@ if (result.found) {
 }
 ```
 
-The wallet proves it controls the contract by signing a one-time challenge from Sapper, and the client signs a challenge only for the contract you scan. The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. $SAPR pays only when you name it:
+The wallet proves it controls the contract by signing a one-time challenge from Sapper, and the client signs a challenge only for the contract you scan. Without a signer, `scan` throws `SapperError("no_signer")` before any request. One-off scans cover contracts on the chain Sapper settles on, Elysium; a `chainId` for any other chain throws `SapperError("unsupported_chain")`.
+
+The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. Sapper offers two lanes today, both on Elysium: USDC, and $SAPR at a discount. $SAPR pays only when you name it.
 
 | `lane` | Pays |
 | --- | --- |
-| `base` | USDC on Base, by an EIP-3009 authorization |
 | `elysium` | USDC on Elysium, by a Permit2 signature |
 | `sapr` | $SAPR on Elysium at its quoted discount, by a Permit2 signature |
-| `home` | The settlement asset on the chain Sapper settles on, where that asset takes EIP-3009 |
+| `base` | USDC on Base, by an EIP-3009 authorization, when Sapper's offer includes it |
+| `home` | The settlement asset on the chain Sapper settles on, by EIP-3009, when Sapper's offer includes it |
 
 A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of the token, and the payment uses it up. Without one, `scan` stops with `SapperError("approval_needed")` and that transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve: true` and the signer sends it, then pays. The client accepts no other approval, and `signerFromAccount` sends it only through an endpoint that serves the lane's chain: Elysium's public RPC, or the one you pass in `rpcUrls`.
 
@@ -101,12 +105,12 @@ Needs `@openai/agents` 0.22, with the `zod` 4 it asks for. Without a signer the 
 | Option | Default | |
 | --- | --- | --- |
 | `apiUrl` | `https://api.sapperagents.com` | An http or https URL |
-| `chainId` | the chain Sapper settles on, read from the API | Chain `status` checks when none is given |
+| `chainId` | the chain Sapper settles on, read from the API | Chain `status` checks when none is given, one of the chains Sapper covers |
 | `maxPrice` | `25_000_000n` | Highest price paid for one scan, whatever the lane, as a bigint in millionths of a dollar: `25_000_000n` is $25. At least `10_000n`, one cent |
-| `lane` | the first lane the wallet can sign, other than `sapr` | `base`, `elysium`, `sapr` or `home` |
-| `fetch` | `globalThis.fetch` | |
+| `lane` | the first lane the wallet can sign, other than `sapr` | `elysium`, `sapr`, `base` or `home` |
+| `fetch` | `globalThis.fetch` | A function that works like `fetch` |
 
-The constructor throws `SapperError` for an option it does not take. Errors are `SapperError` with a stable `code` (`already_watched`, `not_controller`, `price_too_high`, `approval_needed`, `no_lane`, `no_scan_time`, `payment_refused`, `unsupported_wallet`, `wrong_key`, `invalid_rules`, `timed_out`, `unavailable`, ...) and a message written for people and models. Messages show the API by its scheme, host and port, and never quote an RPC URL.
+The constructor throws `SapperError("invalid_option")` for an option it does not take and for a `fetch` that is not a function. Errors are `SapperError` with a stable `code` (`already_watched`, `not_controller`, `price_too_high`, `approval_needed`, `no_lane`, `no_signer`, `no_scan_time`, `payment_refused`, `unsupported_chain`, `unsupported_wallet`, `wrong_key`, `invalid_rules`, `timed_out`, `unavailable`, ...) and a message written for people and models. Messages show the API by its scheme, host and port, and never quote an RPC URL.
 
 ## Limits
 
