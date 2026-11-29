@@ -20,7 +20,7 @@ takes a monorepo commit whose `contracts/` matches them.
 | `contracts/` (submodule) | `contracts/` |
 | `fixtures/src/Token.sol` | `services/fixtures/src/Token.sol` |
 | `fixtures/src/Bugs.sol` | `services/fixtures/src/Bugs.sol`, only `Proxy`, `VaultV1` and `VaultV2` |
-| `README.md`, `MAINTAINERS.md`, `LICENSE`, `.gitignore`, `.github/`, `fixtures/foundry.toml`, `mcp/package-lock.json`, `clear-signing/README.md`, `clear-signing/LICENSE`, `metamask-snap/LICENSE` | kept here |
+| `README.md`, `MAINTAINERS.md`, `LICENSE`, `.gitignore`, `.github/`, `scripts/`, `fixtures/foundry.toml`, `mcp/package-lock.json`, `clear-signing/README.md`, `clear-signing/LICENSE`, `metamask-snap/LICENSE` | kept here |
 
 Not mirrored: `clear-signing/PR.md` (the registry pull request text) and `clear-signing/rehearse.sh`, which runs
 Sapper's private descriptor generator.
@@ -76,3 +76,18 @@ from the monorepo, so the public paths in its comments stay. Then move the submo
 that matches, run every package's tests (README, Tests) and update the commit named at the top of this file.
 
 A fix made here goes into the same file under `integrations/` in the monorepo, so the next sync carries it back.
+
+## Versions and tags
+
+Versions are bumped here, in this repository, one package at a time, by semver. In 0.x a minor bump may break: the
+agent packages take the client with `^`, so `^0.1.1` takes 0.1.x and not 0.2.0.
+
+- Bump `version` in the package's `package.json`. The Snap also carries it in `snap.manifest.json`; `npm run build`
+  then writes the manifest's new shasum. The Hardhat plugin's `VERSION` in `src/tasks/sapper.ts` must match, and a
+  test holds it to `package.json`. The MCP server and the operator kit read theirs from `package.json`.
+- A new client version that `@sapper-agents/agentkit` and `@sapper-agents/plugin-sapper` should require means raising
+  their `@sapper-agents/client` range too. CI fails when a range leaves out the client in this repository.
+- Each published version gets a git tag `<package>-v<version>`, where `<package>` is the npm name without the scope:
+  `client-v0.1.1`, `hardhat-sapper-v0.2.1`.
+- A prerelease (`0.2.0-rc.1`) is published with `--tag next`, so `latest` stays on a release. `scripts/publish.mjs`
+  adds it for any version with a `-`.
