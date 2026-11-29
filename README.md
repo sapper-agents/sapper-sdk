@@ -55,28 +55,40 @@ No test needs Sapper's API, an RPC endpoint or a funded key. The clear-signing c
 
 [MAINTAINERS.md](MAINTAINERS.md) says which path of Sapper's main repository each folder mirrors and how to sync.
 
-Publishing is done by hand, from a clean checkout of `main` with CI green. Publish `@sapper-agents/client` before the
-packages that depend on it.
+Publishing is done by hand, from a clean checkout of `main` with CI green. Versions and tags are in
+[MAINTAINERS.md](MAINTAINERS.md#versions-and-tags).
 
-**npm.** The account must belong to the `sapper-agents` organisation. The operator kit and Snap tests deploy Sapper's
-contracts from the submodule and the fixtures, so build those first:
+**npm.** You need an npm login in the `sapper-agents` organisation, Node 24, [Bun](https://bun.sh) 1.3 (the agent
+packages' tests and the Hardhat build) and [Foundry](https://getfoundry.sh) v1.8.1 (the operator kit's and the Snap's
+tests, which deploy Sapper's contracts from the submodule and the fixtures). Run every package's checks first, then
+the release script:
 
 ```sh
 git clone --recurse-submodules https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
 (cd contracts && forge soldeer install && forge build)
 forge build --root fixtures
 
-(cd agents/typescript && npm ci && npm publish -w client --access public && npm publish -w agentkit --access public && npm publish -w plugin-sapper --access public)
-(cd mcp && npm ci && npm test && npm publish --access public)
-(cd hardhat && npm ci && npm test && npm publish --access public)
-(cd operator && bun install --frozen-lockfile && bun test && npm publish --access public)
-(cd metamask-snap && npm ci && npm test && npm publish)
+(cd agents/typescript && npm ci && npm run build && npm run typecheck && npm test)
+(cd mcp && npm ci && npm test)
+(cd hardhat && npm ci && npx tsc --noEmit && npm test)
+(cd operator && bun install --frozen-lockfile && bunx tsc --noEmit && bun test)
+(cd metamask-snap && npm ci && node scripts/sync-deployment.mjs --check && npm test && npm run test:robinhood)
+
+node scripts/publish.mjs --dry-run
+node scripts/publish.mjs
 ```
 
-`prepublishOnly` builds and tests the agent packages; `prepack` builds the Hardhat plugin; the Snap's
-`prepublishOnly` refuses a build that does not come from `contracts/deployments`. The Snap asks only for permissions
-MetaMask exempts from its allowlist, so the extension installs it from npm. A listing in the MetaMask Snaps Directory,
-where people find Snaps, is a separate submission once it is on npm.
+`scripts/publish.mjs` publishes `@sapper-agents/client` first, then the AgentKit and ElizaOS packages built on it, then
+the MCP server, the Hardhat plugin, the operator kit and the Snap. It skips any version the registry already lists.
+After each publish it waits until the registry serves the new version, checking every 15 seconds for up to 10 minutes,
+so the next package installs against it; if the wait runs out, it stops there. `--dry-run` runs `npm publish --dry-run`
+for each package and publishes nothing. A prerelease version goes out under the `next` tag.
+
+`npm publish` runs each package's own scripts: `prepublishOnly` builds and tests the agent packages, `prepack` builds
+them and the Hardhat plugin, and the Snap's `prepack` builds the Snap and refuses a build that does not come from
+`contracts/deployments`. The Snap asks only for permissions MetaMask exempts from its allowlist, so the extension
+installs it from npm. A listing in the MetaMask Snaps Directory, where people find Snaps, is a separate submission once
+it is on npm.
 
 **PyPI.** With a PyPI token in `UV_PUBLISH_TOKEN`:
 
