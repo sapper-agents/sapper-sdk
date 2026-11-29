@@ -27,6 +27,9 @@ const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0
 const MAX_PRICE = "--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25";
 const ORDER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COMMANDS = ["key", "prepare", "scan", "status", "open", "help"];
+// The options each command reads, besides --help and --version. --url is read by every command that connects.
+const TAKES = { "": [], key: ["signature"], prepare: ["lane", "max-price", "rules", "signature"], scan: ["lane", "max-price", "rules", "signature", "approve", "rpc"], status: [], open: ["signature", "out"], help: [] };
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
 
 const HELP = `sapper-mcp ${VERSION}: Sapper for MCP clients without remote server support, plus local helpers.
 
@@ -39,11 +42,12 @@ Usage:
   sapper-mcp open <order>         open a sealed report on this machine
 
 Options:
-  --url <url>          MCP endpoint (default $SAPPER_MCP_URL or https://api.sapperagents.com/mcp)
-  --lane <lane>        how to pay, for prepare and scan: base (USDC on Base), elysium (USDC on Elysium),
-                       sapr ($SAPR on Elysium, at its quote), home (the home chain's EIP-3009 lane) or
-                       scan-time (scan time from holding $SAPR). Default: the first lane on offer this helper can pay,
-                       except $SAPR, which pays only when named
+  --url <url>          MCP endpoint, https or http on localhost (default $SAPPER_MCP_URL or
+                       https://api.sapperagents.com/mcp). The server connects to it when it starts
+  --lane <lane>        how to pay, for prepare and scan: elysium (USDC on Elysium) or sapr ($SAPR on Elysium,
+                       at its quote), the lanes Sapper offers today; base (USDC on Base) or home (the home
+                       chain's EIP-3009 lane) when it offers them; or scan-time (scan time from holding $SAPR).
+                       Default: the first lane on offer this helper can pay, except $SAPR, which pays only when named
   --max-price <usd>    for prepare and scan: the most one scan may cost, in US dollars, above 0 and at most
                        1,000 (default 25). On $SAPR it is checked against the dollar value of Sapper's quote
   --approve            for scan: if the lane needs a Permit2 approval first, send it from SAPPER_KEY's wallet
@@ -62,10 +66,23 @@ function die(message) {
   process.exit(1);
 }
 
+// One line of what a server said. An HTML page, such as a proxy's error page, is named by its title, never printed.
+function oneLine(text) {
+  const said = String(text ?? "");
+  const page = /<(?:!doctype\s+html|html|head|body)\b/i.exec(said);
+  if (page) {
+    const title = /<title[^>]*>([^<]*)<\/title>/i.exec(said)?.[1]?.replace(/\s+/g, " ").trim();
+    const before = said.slice(0, page.index).replace(/\s+/g, " ").trim();
+    return `${before ? `${before} ` : ""}an HTML page${title ? ` (${title})` : ""}`;
+  }
+  const line = said.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
+}
+
 // One line, with no URL in it: an RPC URL often carries a provider key, and viem's errors quote the URL they called.
 function quiet(err) {
   const text = typeof err?.shortMessage === "string" ? err.shortMessage : err instanceof Error ? err.message : String(err);
-  return (text.split("\n")[0] ?? "").replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+/gi, "the endpoint").trim();
+  return oneLine(text).replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+/gi, "the endpoint");
 }
 
 // parseArgs explains a mistake in a paragraph and a stack; one line is enough.
@@ -92,9 +109,16 @@ function endpoint(raw, name) {
   return url;
 }
 
+// Sapper's MCP endpoint carries payments and signatures, so plain http is only for a server on this machine.
+function mcpEndpoint(raw, name) {
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || !(url.protocol === "https:" || (url.protocol === "http:" && LOCAL.includes(url.hostname)))) die(`${name} must be an https URL; plain http works only on localhost or 127.0.0.1.`);
+  return url;
+}
+
 const { values: opts, positionals } = parse();
 const [command, arg] = positionals;
-const url = endpoint(opts.url ?? process.env.SAPPER_MCP_URL ?? "https://api.sapperagents.com/mcp", opts.url ? "--url" : "SAPPER_MCP_URL");
+const url = mcpEndpoint(opts.url ?? process.env.SAPPER_MCP_URL ?? "https://api.sapperagents.com/mcp", opts.url ? "--url" : "SAPPER_MCP_URL");
 
 let wallet;
 // Checked in range too, because viem's own error for a key off the curve repeats the key.
@@ -122,8 +146,30 @@ async function connect() {
 
 async function call(client, name, args, meta) {
   const res = await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) });
-  if (res.isError && !res.structuredContent?.x402Version && !res.structuredContent?.approve) die(res.content?.map((c) => c.text).join("\n") || `${name} failed`);
+  if (res.isError && !res.structuredContent?.x402Version && !res.structuredContent?.approve) die(oneLine(res.content?.map((c) => c.text).join("\n")) || `${name} failed`);
   return res;
+}
+
+// The chains Sapper's API lists beside its MCP endpoint, read once. Null while the list does not answer: the hosted
+// server is then left to answer for the chain.
+let listing;
+function chains() {
+  listing ??= fetch(new URL("chains", url), { signal: AbortSignal.timeout(10_000) })
+    .then(async (res) => (res.ok ? (await res.json()).chains : null))
+    .then((list) => (Array.isArray(list) && list.length ? list : null))
+    .catch(() => null);
+  return listing;
+}
+
+const and = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? ""));
+
+// A status check on a chain Sapper does not list is refused here, with the chains it covers, in the words of
+// @sapper-agents/client, so it is never answered as a contract Sapper does not watch.
+async function uncovered(chainId) {
+  if (chainId === undefined || chainId === null) return null;
+  const list = await chains();
+  if (!list || list.some((c) => c.id === chainId)) return null;
+  return `Chain ${chainId} is not a chain Sapper covers. It covers ${and(list.map((c) => `${c.name} (${c.id})`))}.`;
 }
 
 // "25" or "$2.5" in US dollars to micro-dollars: above 0 and at most $1,000, as in the GitHub Action.
@@ -171,7 +217,8 @@ const LANES = ["base", "elysium", "sapr", "home", "scan-time"];
 // Everything prepare and scan need from the command line and SAPPER_KEY, checked before anything is sent. A mixed-case
 // address must pass its EIP-55 checksum.
 async function scanInput(contract) {
-  if (!contract || !isAddress(contract, { strict: false })) die(`Give the address of the contract to scan: sapper-mcp ${command} 0x...`);
+  if (!contract) die(`Give the address of the contract to scan: sapper-mcp ${command} 0x...`);
+  if (!isAddress(contract, { strict: false })) die(`${contract} is not a contract address: it needs 0x and 40 hex characters.`);
   if (!isAddress(contract) && contract !== `0x${contract.slice(2).toUpperCase()}`) die(`${contract} fails its EIP-55 checksum: the case of its letters does not match, so a character may be mistyped. Check it, or write it in lowercase.`);
   if (opts.lane && !LANES.includes(opts.lane)) die(`--lane is one of ${LANES.join(", ")}.`);
   if (opts.rpc !== undefined) endpoint(opts.rpc, "--rpc");
@@ -225,7 +272,10 @@ async function serve() {
   const remote = await connect();
   const server = new Server(remote.getServerVersion() ?? { name: "sapper", version: VERSION }, { capabilities: { tools: {}, resources: {} }, instructions: remote.getInstructions() });
   server.setRequestHandler(ListToolsRequestSchema, (req) => remote.listTools(req.params));
-  server.setRequestHandler(CallToolRequestSchema, (req) => remote.callTool(req.params));
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const refused = req.params.name === "sapper_status" ? await uncovered(req.params.arguments?.chainId) : null;
+    return refused ? { isError: true, content: [{ type: "text", text: refused }] } : remote.callTool(req.params);
+  });
   server.setRequestHandler(ListResourcesRequestSchema, (req) => remote.listResources(req.params));
   server.setRequestHandler(ReadResourceRequestSchema, (req) => remote.readResource(req.params));
   await server.connect(new StdioServerTransport());
@@ -234,7 +284,8 @@ async function serve() {
 // What a command takes, checked before any request.
 async function checked() {
   if (!COMMANDS.includes(command)) die(`Unknown command "${command}". Run sapper-mcp --help for the commands.`);
-  if (positionals.length > 2) die(`sapper-mcp ${command} takes one argument.`);
+  if (command === "key" && positionals.length > 1) die(`sapper-mcp key takes no argument, and was given ${positionals.slice(1).join(" ")}.`);
+  if (positionals.length > 2) die(`sapper-mcp ${command} takes one argument, and was given ${positionals.length - 1}.`);
   if (command === "prepare" || command === "scan") return scanInput(arg);
   if (command === "status" || command === "open") {
     if (!arg || !ORDER.test(arg)) die(`Give the scan order id: sapper-mcp ${command} <order>.`);
@@ -243,9 +294,17 @@ async function checked() {
   }
 }
 
+// An option the command does not read is a mistake to name, not to ignore.
+function onlyItsOptions() {
+  const takes = TAKES[command ?? ""] ?? [];
+  const extra = Object.keys(opts).find((k) => !["url", "help", "version"].includes(k) && !takes.includes(k));
+  if (extra) die(`--${extra} is not an option of ${command ? `sapper-mcp ${command}` : "the server"}. Run sapper-mcp --help for the options.`);
+}
+
 async function main() {
   if (opts.version) return console.log(VERSION);
   if (opts.help || command === "help") return console.log(HELP);
+  onlyItsOptions();
   if (!command) return serve();
 
   const input = await checked();
@@ -268,11 +327,11 @@ async function main() {
         } catch (err) {
           die(err.message);
         }
-        if (!opts.approve) die(`${res.content[0].text}\nRun again with --approve to send that approval from SAPPER_KEY's wallet.`);
+        if (!opts.approve) die(`${oneLine(res.content[0].text)} Run again with --approve to send that approval from SAPPER_KEY's wallet.`);
         await approve(p.lane, res.structuredContent.approve);
         res = await call(client, "sapper_scan", p.args, meta);
       }
-      if (res.isError) die(res.structuredContent?.error ?? res.content[0].text);
+      if (res.isError) die(oneLine(res.structuredContent?.error ?? res.content[0].text));
       // The payment is in, so a reply without the usual fields still ends without an error.
       const settled = res._meta?.["x402/payment-response"];
       const order = res.structuredContent?.scan?.order;

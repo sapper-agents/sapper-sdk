@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -25,9 +27,11 @@ const approveExact = `0x095ea7b3000000000000000000000000000000000022d473030f116d
 // Stands in for Sapper's hosted MCP server; each test sets what its tools answer.
 let tools = {};
 const called = [];
+const CHAINS = [[99901, "Elysium"], [4663, "Robinhood Chain"], [8453, "Base"], [42161, "Arbitrum One"], [1, "Ethereum"]].map(([id, name]) => ({ id, name, settlement: id === 99901 }));
 const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
+  if (req.url === "/chains") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ settlement: 99901, chains: CHAINS }));
   const mcp = new Server({ name: "sapper", version: "test" }, { capabilities: { tools: {} } });
   mcp.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
   mcp.setRequestHandler(CallToolRequestSchema, async (r) => {
@@ -133,7 +137,12 @@ test("a mistake on the command line gets one line and exit 1, with no stack", as
     [["prepare", TARGET, "--max-price", "25000000", ...dead], '--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25, got "25000000".'],
     [["scan", TARGET, "--approve=yes", ...dead], "--approve takes no value."],
     [["prepare", TARGET, "--rules", "/nonexistent/rules.json", ...dead], "No rules file at /nonexistent/rules.json."],
-    [["prepare", TARGET, "--url", "not a url"], "--url must be an http or https URL."],
+    [["prepare", TARGET, "--url", "not a url"], "--url must be an https URL; plain http works only on localhost or 127.0.0.1."],
+    [["prepare", TARGET, "--url", "http://api.example.com/mcp"], "--url must be an https URL; plain http works only on localhost or 127.0.0.1."],
+    [["key", "0x12", ...dead], "sapper-mcp key takes no argument, and was given 0x12."],
+    [["status", ORDER, "extra", ...dead], "sapper-mcp status takes one argument, and was given 2."],
+    [["status", ORDER, "--lane", "base", ...dead], "--lane is not an option of sapper-mcp status. Run sapper-mcp --help for the options."],
+    [["--approve", ...dead], "--approve is not an option of the server. Run sapper-mcp --help for the options."],
     [["scan", TARGET, "--rpc", "ftp://u:SECRETRPCKEY444@rpc.test", ...dead], "--rpc must be an http or https URL."],
   ]) {
     assert.equal(oneLine(await run(args)), said);
@@ -145,7 +154,8 @@ test("the command, its argument and SAPPER_KEY are checked before anything is se
   const flipped = `0x5Fbdb2315678afecb367f032d93f642f64180aa3`;
   for (const [args, env, said] of [
     [["frobnicate"], undefined, 'Unknown command "frobnicate". Run sapper-mcp --help for the commands.'],
-    [["prepare", "0x12"], undefined, "Give the address of the contract to scan: sapper-mcp prepare 0x..."],
+    [["prepare"], undefined, "Give the address of the contract to scan: sapper-mcp prepare 0x..."],
+    [["prepare", "0x12"], undefined, "0x12 is not a contract address: it needs 0x and 40 hex characters."],
     [["scan", flipped], undefined, `${flipped} fails its EIP-55 checksum: the case of its letters does not match, so a character may be mistyped. Check it, or write it in lowercase.`],
     [["status", "../chains"], undefined, "Give the scan order id: sapper-mcp status <order>."],
     [["prepare", TARGET], {}, "Set SAPPER_KEY to the private key of the wallet that pays and controls the contract."],
@@ -173,6 +183,42 @@ test("an MCP endpoint that answers 404 is named by its origin, in one line", asy
     }
   } finally {
     closed.close();
+  }
+});
+
+test("an HTML error page or a long answer from a server comes back as one line, and never as the page", async () => {
+  const page = "<!DOCTYPE html>\n<html>\n<head><title>502 Bad Gateway</title></head>\n<body><h1>502 Bad Gateway</h1><p>cloudflare</p></body>\n</html>\n";
+  const proxy = createServer((req, res) => res.writeHead(502, { "content-type": "text/html" }).end(page));
+  await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
+  const at = `http://127.0.0.1:${proxy.address().port}`;
+  try {
+    const r = await run(["status", ORDER, "--url", `${at}/mcp`]);
+    assert.equal(oneLine(r), `Could not connect to the MCP server at ${at}: Streamable HTTP error: Error POSTing to endpoint: an HTML page (502 Bad Gateway)`);
+    assert.doesNotMatch(r.stderr, /<h1>|cloudflare/);
+  } finally {
+    proxy.close();
+  }
+  tools = { sapper_scan_status: () => ({ isError: true, content: [{ type: "text", text: "No scan order with that id.\nCheck the id the scan returned." }] }) };
+  assert.equal(oneLine(await cli(["status", ORDER])), "No scan order with that id.");
+});
+
+test("the server refuses a status check on a chain Sapper does not list, and forwards the rest", async () => {
+  tools = { sapper_status: (p) => ok({ chainId: p.arguments.chainId ?? 99901 }, `status on ${p.arguments.chainId ?? "the home chain"}`) };
+  called.length = 0;
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [new URL("../bin/sapper-mcp.mjs", import.meta.url).pathname, "--url", url], env: { PATH: process.env.PATH } }));
+  try {
+    const refused = await client.callTool({ name: "sapper_status", arguments: { contract: TARGET, chainId: 10 } });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.content[0].text, "Chain 10 is not a chain Sapper covers. It covers Elysium (99901), Robinhood Chain (4663), Base (8453), Arbitrum One (42161) and Ethereum (1).");
+    assert.deepEqual(called, []);
+    for (const chainId of [8453, undefined]) {
+      const answered = await client.callTool({ name: "sapper_status", arguments: { contract: TARGET, ...(chainId ? { chainId } : {}) } });
+      assert.equal(answered.content[0].text, `status on ${chainId ?? "the home chain"}`);
+    }
+    assert.deepEqual(called, ["sapper_status", "sapper_status"]);
+  } finally {
+    await client.close();
   }
 });
 
