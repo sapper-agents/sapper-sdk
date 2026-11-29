@@ -4,7 +4,7 @@ Run a Sapper Checker, or claim findings as a Breaker operator. You put $SAPR at 
 
 **What you can lose.** A Checker that votes against the majority, or does not vote, loses 10% of its stake; three such losses remove the key. A Breaker whose claim fails replay loses its bond and 10% of its stake. Staking pays nothing by itself: payment follows findings you helped prove.
 
-Outside operators work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
+Outside operators join when the operator network opens, and [sapperagents.com/status](https://sapperagents.com/status) shows what runs today. They work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
 
 The kit holds the replay engine every Checker runs (the same engine and formats as [sapper-replay](https://github.com/sapper-agents/sapper-replay)), a runner that commits and reveals for you, and a claim client for Breakers.
 
@@ -15,11 +15,13 @@ The kit holds the replay engine every Checker runs (the same engine and formats 
 - An RPC endpoint for Sapper's home chain, Elysium (chain 99901), and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
 - A funded key: HYPE for gas on Elysium and $SAPR for the stake.
 
-Install the kit from npm. It runs on Bun:
+Install the kit with Bun:
 
 ```sh
-npm install -g @sapper-agents/operator    # puts sapper-operator on your PATH
+bun add -g @sapper-agents/operator        # puts sapper-operator in ~/.bun/bin
 ```
+
+The `sapper-operator` command starts with Node and runs the kit on Bun. `npm install -g @sapper-agents/operator` works the same way, with Bun on your `PATH` or named by `BUN`. On a machine with Bun and no Node, run `bun ~/.bun/bin/sapper-operator` instead.
 
 To run it from a clone of this repository instead:
 
@@ -73,6 +75,21 @@ Things that cost stake:
 - **A missed window.** Commits are due within the commit window (5 minutes by default) and reveals within the reveal window (30 minutes). Keep the runner online and its RPC healthy.
 - **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal, readable by your user only. Without the file a commit cannot be revealed. Each key needs its own file (`--state`), and one runner holds a file at a time: a second runner on the same file refuses to start. The runner also refuses a folder it cannot write and a file it cannot read, and never writes over one; restore it from a backup, or move it aside to start fresh.
 - **A different result.** Use the Foundry release above and an RPC that serves the pinned block correctly.
+
+### Keep the runner online
+
+Under systemd, name Bun and anvil by their absolute paths: a service starts with a short `PATH` that leaves out `~/.bun/bin` and `~/.foundry/bin`.
+
+```ini
+[Service]
+WorkingDirectory=/home/operator/sapper
+EnvironmentFile=/home/operator/sapper/operator.env
+Environment=ANVIL_BIN=/home/operator/.foundry/bin/anvil
+ExecStart=/home/operator/.bun/bin/bun /home/operator/.bun/bin/sapper-operator checker run
+Restart=on-failure
+```
+
+`operator.env` holds `OPERATOR_KEY`, `RPC_URL` and the archive endpoints; make it readable by that user only. The runner keeps `sapper-checker.json` in the working directory.
 
 `sapper-operator checker status` shows your stake, strikes and unpaid balance. `sapper-operator checker collect` moves payments for verified work to your address. The Checkers in a confirming majority split 5% of the bounty.
 
@@ -137,6 +154,8 @@ The same format as sapper-replay:
 
 ## Use as a library
 
+The package is TypeScript source for Bun, with no build step. Import it from a Bun project; the `tsconfig.json` that `bun init` writes typechecks it.
+
 ```ts
 import { breaker, checker, sapperApi } from "@sapper-agents/operator";
 
@@ -156,11 +175,11 @@ The engine is exported from `@sapper-agents/operator/replay`: `fork`, `replay`, 
 
 ## Example
 
-`example/local-demo.ts` runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`) and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. On a chain the kit has no record of, set `SAPPER_GATE` to Sapper's settlement gate there. It signs with anvil's development keys 8 and 9, which a default anvil funds. Without the API, `bun test` (below) runs the same flow in-process against Sapper's contracts on a local chain.
+[`example/local-demo.ts`](https://github.com/sapper-agents/sapper-sdk/blob/main/operator/example/local-demo.ts) runs an outside Breaker and an outside Checker from claim to payout: it replays the bug, bonds, files and claims it, makes the draw, votes if drawn, and prints the payment once the finding settles. It needs Sapper's operator API (`SAPPER_API`) and a chain running Sapper's contracts (`RPC_URL`) with a contract open to the operator network. On a chain the kit has no record of, set `SAPPER_GATE` to Sapper's settlement gate there. It signs with anvil's development keys 8 and 9, which a default anvil funds. Without the API, [the tests](https://github.com/sapper-agents/sapper-sdk/tree/main/operator#tests) run the same flow in-process against Sapper's contracts on a local chain.
 
 ## Tests
 
-From the root of this repository, with [Foundry](https://getfoundry.sh) v1.8.1:
+From the root of a clone of [sapper-sdk](https://github.com/sapper-agents/sapper-sdk), with [Foundry](https://getfoundry.sh) v1.8.1:
 
 ```sh
 git submodule update --init
@@ -169,8 +188,8 @@ forge build --root fixtures
 cd operator && bun install && bun test && bun run typecheck
 ```
 
-The tests deploy Sapper's contracts on a local chain and run a Checker against them with a real bundle: staking, a replay on a fresh fork, commit and reveal, a restart between the two, a missing bundle, a missed window, the rating rubric and dispute ballots. They also hold `src/replay/` to sapper-replay's engine, file for file.
+The tests deploy Sapper's contracts on a local chain and run a Checker against them with a real bundle: staking, a replay on a fresh fork, commit and reveal, a restart between the two, a missing bundle, a missed window, the rating rubric and dispute ballots. They also hold `src/replay/` to sapper-replay's engine, file for file. They live in [`operator/test`](https://github.com/sapper-agents/sapper-sdk/tree/main/operator/test), which the npm package leaves out.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/sapper-agents/sapper-sdk/blob/main/operator/LICENSE).
