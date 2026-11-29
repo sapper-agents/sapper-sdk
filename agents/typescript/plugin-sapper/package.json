@@ -108,5 +108,8 @@
         "required": false
       }
     }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -40,5 +40,8 @@
     "@types/bun": "^1.4.4",
     "@types/libsodium-wrappers": "^0.8.2",
     "typescript": "^7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
