@@ -3,12 +3,29 @@
 Before you confirm a transaction on Elysium, this Snap shows whether the contract is watched by
 [Sapper](https://sapperagents.com) and what its owner's bounty pot holds.
 
-A dapp installs it from npm with:
+It runs in the MetaMask browser extension, version 13.54 or later. A dapp installs it from npm: find MetaMask among
+the wallets the page announces ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), then request the Snap.
 
 ```js
-await window.ethereum.request({
+const metamask = await new Promise((resolve) => {
+  const announced = (event) => {
+    if (!['io.metamask', 'io.metamask.flask'].includes(event.detail.info.rdns)) return;
+    window.removeEventListener('eip6963:announceProvider', announced);
+    resolve(event.detail.provider);
+  };
+  window.addEventListener('eip6963:announceProvider', announced);
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+  // No announcement: fall back to window.ethereum, if it is MetaMask.
+  setTimeout(() => {
+    window.removeEventListener('eip6963:announceProvider', announced);
+    resolve(window.ethereum?.isMetaMask ? window.ethereum : null);
+  }, 400);
+});
+if (!metamask) throw new Error('Install MetaMask to add the Sapper Snap.');
+
+await metamask.request({
   method: 'wallet_requestSnaps',
-  params: { 'npm:@sapper-agents/snap': {} },
+  params: { 'npm:@sapper-agents/snap': { version: '>=0.1.1' } },
 });
 ```
 
