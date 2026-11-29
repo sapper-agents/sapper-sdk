@@ -57,6 +57,8 @@ describe("the sapper section of hardhat.config", () => {
     ]);
     assert.deepEqual(await paths({ apiUrl: "http://api.example.com", rpcUrl: "ws://rpc.test" }), ["sapper.rpcUrl", "sapper.apiUrl"]);
     assert.deepEqual(await paths({ apiUrl: "http://127.0.0.1:8800", rpcUrl: "http://127.0.0.1:8545" }), []);
+    for (const maxPrice of [0, "0", 5000, "1000.000001"]) assert.deepEqual(await paths({ maxPrice }), ["sapper.maxPrice"]);
+    for (const maxPrice of [0.01, "1000", 25]) assert.deepEqual(await paths({ maxPrice }), []);
   });
 
   it("names contract for contracts, and warns about keys it does not read, which a JavaScript config would let pass", async () => {
@@ -149,7 +151,15 @@ describe("who pays", () => {
     for (const off of [`0x${"f".repeat(64)}`, "0".repeat(64), "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"]) {
       await assert.rejects(authFor(config, { SAPPER_PAYER_KEY: off }, "25"), (err: Error) => err.message.endsWith("SAPPER_PAYER_KEY is not a private key an Ethereum account can have.") && !err.message.includes(BigInt(`0x${off.replace(/^0x/, "")}`).toString()));
     }
-    await assert.rejects(authFor(config, { SAPPER_PAYER_KEY: KEY }, "25 USDG"), /max-price must be an amount in US dollars/);
+    await assert.rejects(authFor(config, { SAPPER_PAYER_KEY: KEY }, "25 USDG"), /--max-price must be an amount in US dollars/);
+  });
+
+  it("refuses a max price out of range whatever the credential", async () => {
+    for (const env of [{ SAPPER_CI_TOKEN: "sapper_ci_abc" }, { SAPPER_PAYER_KEY: KEY }]) {
+      for (const maxPrice of ["abc", "0", "5000"]) {
+        await assert.rejects(authFor(config, env, maxPrice), new RegExp(`^HardhatPluginError: --max-price must be an amount in US dollars above 0 and at most 1,000, such as 25, got ${maxPrice}\\.$`));
+      }
+    }
   });
 
   it("says what to set when there is nothing", async () => {

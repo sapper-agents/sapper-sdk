@@ -6,7 +6,7 @@ import type { HardhatRuntimeEnvironment } from "hardhat/types/hre";
 import type { Hex } from "viem";
 import { ConfigError, preflightBody, type Config } from "../action/config.js";
 import { safeUrl } from "../action/render.js";
-import { dollarUnits, type Auth } from "../action/sapper.js";
+import { dollarUnits, MAX_PRICE_CAP, type Auth } from "../action/sapper.js";
 import { compiled } from "../artifacts.js";
 import { FAIL_ON, FILE_KEYS, LANES, PAY_WITH, unknownKeys, unknownText, validateDeployment, validateFailOn } from "../config.js";
 import { runContext } from "../context.js";
@@ -78,6 +78,14 @@ export async function authFor(config: SapperConfig, env: NodeJS.ProcessEnv, pay:
   const { maxPrice, payWith, lane, approve } = typeof pay === "string" ? { maxPrice: pay } : pay;
   if (payWith && !PAY_WITH.includes(payWith as SapperPayWith)) throw fail(`--pay-with must be one of ${PAY_WITH.join(", ")}.`);
   if (lane && !LANES.includes(lane as SapperLane)) throw fail(`--lane must be one of ${LANES.join(", ")}.`);
+  // A CI token run does not use the limit, but a bad one is refused all the same, so a command line fails the same
+  // way whichever credential is set.
+  let price: bigint;
+  try {
+    price = dollarUnits(maxPrice);
+  } catch {
+    throw fail(`--max-price must be an amount in US dollars above 0 and at most ${MAX_PRICE_CAP.toLocaleString("en-US")}, such as 25, got ${maxPrice}.`);
+  }
   const missing: unknown[] = [];
   const token = (await secret(config.token, env.SAPPER_CI_TOKEN, missing))?.trim();
   const key = (await secret(config.payerKey, env.SAPPER_PAYER_KEY, missing))?.trim();
@@ -91,12 +99,6 @@ export async function authFor(config: SapperConfig, env: NodeJS.ProcessEnv, pay:
     if (!/^0x[0-9a-fA-F]{64}$/.test(hex)) throw fail("SAPPER_PAYER_KEY is not a private key: it needs 64 hex characters, with or without 0x.");
     if (BigInt(hex) === 0n || BigInt(hex) >= CURVE_ORDER) throw fail("SAPPER_PAYER_KEY is not a private key an Ethereum account can have.");
     if (payWith === "budget") throw fail("The monthly budget comes with a CI token. A payer key pays with x402 or scan-time.");
-    let price: bigint;
-    try {
-      price = dollarUnits(maxPrice);
-    } catch (err) {
-      throw fail((err as Error).message);
-    }
     const rpc = config.rpcUrl ?? env.SAPPER_RPC_URL;
     return {
       paymentKey: hex as Hex,

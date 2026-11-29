@@ -357,6 +357,15 @@ describe("npx hardhat sapper", () => {
     assert.deepEqual(stub.calls.map((c) => `${c.method} ${c.path}`), ["GET /chains"]);
   });
 
+  it("refuses a --max-price out of range with a CI token too, before anything is sent", async () => {
+    process.env.SAPPER_CI_TOKEN = TOKEN;
+    const stub = api({ status: "passed", findings: {} });
+    for (const maxPrice of ["abc", "0", "5000"]) {
+      await assert.rejects(run({ maxPrice }, stub), new RegExp(`--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25, got ${maxPrice}\\.`));
+    }
+    assert.equal(stub.calls.length, 0);
+  });
+
   it("says preflight, never pull request, for a run that is not one, and passes on lost contact like on a timeout", async () => {
     process.env.SAPPER_CI_TOKEN = TOKEN;
     for (const k of Object.keys(process.env)) if (k.startsWith("GITHUB_")) delete process.env[k];

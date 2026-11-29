@@ -1,6 +1,7 @@
 import type { ConfigurationVariableResolver, HardhatConfig, HardhatUserConfig } from "hardhat/types/config";
 import type { HardhatUserConfigValidationError } from "hardhat/types/hooks";
 import { safeUrl } from "./action/render.js";
+import { MAX_PRICE_CAP } from "./action/sapper.js";
 import type { SapperConfig, SapperDeployment, SapperFailOn, SapperLane, SapperPayWith, SapperUserConfig } from "./types.js";
 
 export const DEFAULT_API = "https://api.sapperagents.com";
@@ -121,7 +122,9 @@ export async function validateSapperConfig(userConfig: HardhatUserConfig, warn: 
   const out = [...validateDeployment(v, ["sapper"], false), ...validateFailOn(v, ["sapper"])];
   const unknown = unknownKeys(v, SECTION_KEYS).filter((u) => !out.some((p) => p.path[1] === u.key));
   if (unknown.length) warn(`Warning: ${unknownText("The sapper section of the Hardhat config", unknown)}`);
-  if (v.maxPrice !== undefined && !/^\d+(\.\d{1,6})?$/.test(String(v.maxPrice))) out.push({ path: ["sapper", "maxPrice"], message: "Expected an amount in US dollars, such as 25." });
+  if (v.maxPrice !== undefined && !(/^\d+(\.\d{1,6})?$/.test(String(v.maxPrice)) && Number(v.maxPrice) > 0 && Number(v.maxPrice) <= MAX_PRICE_CAP)) {
+    out.push({ path: ["sapper", "maxPrice"], message: `Expected an amount in US dollars above 0 and at most ${MAX_PRICE_CAP.toLocaleString("en-US")}, such as 25.` });
+  }
   if (v.payWith !== undefined && !PAY_WITH.includes(v.payWith as SapperPayWith)) out.push({ path: ["sapper", "payWith"], message: `Expected one of ${PAY_WITH.join(", ")}.` });
   if (v.lane !== undefined && !LANES.includes(v.lane as SapperLane)) out.push({ path: ["sapper", "lane"], message: `Expected one of ${LANES.join(", ")}.` });
   if (v.approvePermit2 !== undefined && typeof v.approvePermit2 !== "boolean") out.push({ path: ["sapper", "approvePermit2"], message: "Expected true or false." });

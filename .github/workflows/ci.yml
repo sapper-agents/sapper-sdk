@@ -314,6 +314,11 @@ jobs:
           out=$(SAPPER_CI_TOKEN="sapper_ci_$(printf 'a%.0s' $(seq 43))" npx hardhat sapper --api-url http://127.0.0.1:8812) && exit 1
           echo "$out"
           echo "$out" | grep -qx "  Critical  1"
+          # A --max-price out of range exits 1 with a CI token too.
+          for p in abc 0 5000; do
+            out=$(SAPPER_CI_TOKEN="sapper_ci_$(printf 'a%.0s' $(seq 43))" npx hardhat sapper --api-url http://127.0.0.1:8812 --max-price $p 2>&1) && exit 1
+            echo "$out" | grep -qF -- "--max-price must be an amount in US dollars above 0 and at most 1,000, such as 25, got $p."
+          done
       - name: the agent packages import from their tarballs in a Node ESM script
         run: |
           mkdir "$RUNNER_TEMP/agents" && cd "$RUNNER_TEMP/agents" && npm init -y > /dev/null && npm pkg set type=module
