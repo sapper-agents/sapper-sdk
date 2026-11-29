@@ -8,7 +8,7 @@
     "directory": "metamask-snap"
   },
   "source": {
-    "shasum": "vQa9T4AknDhqUzsgOpN+mtrvGJYTuoZMelHIzUSNp9Q=",
+    "shasum": "UU4t5ln9WqS/rE+roCBEvi4hBrHSlBo4+OqIQLMLxQA=",
     "location": {
       "npm": {
         "filePath": "dist/bundle.js",
@@ -22,6 +22,6 @@
     "endowment:transaction-insight": {},
     "endowment:ethereum-provider": {}
   },
-  "platformVersion": "13.0.0",
+  "platformVersion": "12.1.0",
   "manifestVersion": "0.1"
 }
