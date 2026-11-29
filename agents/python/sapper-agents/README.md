@@ -49,14 +49,14 @@ if result.found:
 
 `signer_from_key` takes a private key of 64 hex characters, with or without `0x`. `signer_from_env()` reads it from `SAPPER_PRIVATE_KEY` and raises `SapperError` with code `no_key` when that is unset. `signer_from_account(account)` wraps an eth-account `LocalAccount`, which `scan` does not take as it is. No error repeats the key.
 
-The wallet proves it controls the contract by signing a one-time challenge from Sapper. The payment goes on the first lane in Sapper's offer the wallet can sign, or the one named by `lane`. $SAPR pays only when you name it:
+The wallet proves it controls the contract by signing a one-time challenge from Sapper. The payment goes on the first lane in Sapper's offer the wallet can sign, or the one named by `lane`. Sapper offers two lanes today, both on Elysium: USDC, and $SAPR at a discount. $SAPR pays only when you name it:
 
 | `lane` | Pays |
 | --- | --- |
-| `base` | USDC on Base, by an EIP-3009 authorization |
 | `elysium` | USDC on Elysium, by a Permit2 signature |
 | `sapr` | $SAPR on Elysium at its quoted discount, by a Permit2 signature |
-| `home` | The settlement asset on the chain Sapper settles on, where that asset takes EIP-3009 |
+| `base` | USDC on Base, by an EIP-3009 authorization, when Sapper's offer includes it |
+| `home` | The settlement asset on the chain Sapper settles on, by EIP-3009, when Sapper's offer includes it |
 
 A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of the token, and the payment uses it up. Without one, `scan` raises `SapperError` with code `approval_needed` and that transaction in `err.approve`, and nothing is charged. Send it yourself, or pass `approve=True` and the wallet sends it over Elysium's public RPC, then pays; `signer_from_key(key, {chain_id: rpc_url})` names another endpoint.
 

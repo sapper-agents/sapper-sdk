@@ -14,7 +14,7 @@ The TypeScript packages install from npm. The Python packages are not on PyPI ye
 
 Every adapter calls one of two clients, so the tools read alike in every framework: a free status check, a paid scan for contracts the wallet controls, and a free result check that returns found or not found and the severity.
 
-Both clients read the chain Sapper settles on from `GET /chains` and prove control by signing a challenge from `GET /scan/challenge`. They pay on a lane of Sapper's x402 offer (USDC on Base, USDC or $SAPR on Elysium through Permit2, or the settlement asset where it takes EIP-3009), or with scan time.
+Both clients read the chain Sapper settles on from `GET /chains` and prove control by signing a challenge from `GET /scan/challenge`. They pay on a lane of Sapper's x402 offer, or with scan time. Sapper offers two lanes today, USDC and $SAPR on Elysium, both through Permit2; the clients also pay USDC on Base, or the settlement asset by EIP-3009, when the offer includes them.
 
 Shared code and fixed vectors keep the clients in step:
 
