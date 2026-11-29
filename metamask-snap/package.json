@@ -36,7 +36,7 @@
     "test:robinhood": "node scripts/test-robinhood.mjs",
     "screenshots": "npm run build && SNAP_UI_DIR=/tmp/sapper-snap-ui NODE_OPTIONS=--experimental-vm-modules jest --selectProjects snap -t 'insight screens' && node scripts/screenshots.mjs /tmp/sapper-snap-ui screenshots /tmp/sapper-snap-panel.png",
     "inspect": "bun scripts/inspect.ts",
-    "prepublishOnly": "node scripts/sync-deployment.mjs --release && mm-snap build"
+    "prepack": "node scripts/sync-deployment.mjs --release && mm-snap build"
   },
   "dependencies": {
     "@metamask/snaps-sdk": "12.1.0"
