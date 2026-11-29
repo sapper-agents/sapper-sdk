@@ -82,13 +82,11 @@ The report holds the reproduction, the measured impact and a suggested patch. On
 | `home` | the home chain's own asset, when Sapper offers it and the asset supports EIP-3009 | an EIP-3009 authorization |
 | `scan-time` | scan time accrued from holding $SAPR | no payment |
 
-`prepare` and `scan` refuse a lane that costs more than `--max-price`, before anything is signed. It is in US dollars, above 0 and at most 1,000, and $25 unless you set it. On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most.
+`prepare` and `scan` refuse a lane that costs more than `--max-price` before anything is signed. `--max-price` is in US dollars, above 0 and at most 1,000, and defaults to 25. On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most.
 
 A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of the token, and the payment uses it up. `scan` prints that transaction; `scan --approve` sends it from the same wallet, on the lane's chain, and then pays. The helper refuses any other approval. Its messages name the chain and never repeat the `--rpc` URL, which often carries a provider key. A Solana wallet pays the Solana lane with a stock x402 SVM client.
 
-If you would rather let your assistant start the scan, run `npx @sapper-agents/mcp prepare 0xYourContract` and paste the printed arguments into the chat. The helper says what the payment authorizes in the token's units, for example "25 USDC on Elysium", and checks `--rules` as the client does. The payment inside them moves to Sapper once, when the scan starts.
-
-The printed control signature and payment authorization are single-use. The signature's challenge expires ten minutes after it was issued and the payment within 15, and the payment can only go to Sapper.
+To let your assistant start the scan, run `npx @sapper-agents/mcp prepare 0xYourContract` and paste the printed arguments into the chat. The helper says what the payment authorizes in the token's units, for example "25 USDC on Elysium", and checks `--rules` as `@sapper-agents/client` does. The printed control signature and payment authorization are single-use, and the payment can only go to Sapper: it moves once, when the scan starts. The signature's challenge expires 10 minutes after it was issued.
 
 Payments follow the x402 MCP transport: the requirements come back from `sapper_scan` as an error result, and the signed payload goes in `_meta["x402/payment"]`. The owner's signature is over a single-use challenge from `sapper_scan_challenge`.
 

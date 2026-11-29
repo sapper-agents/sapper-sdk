@@ -51,15 +51,15 @@ Options:
   --max-price <usd>    for prepare and scan: the most one scan may cost, in US dollars, above 0 and at most
                        1,000 (default 25). On $SAPR it is checked against the dollar value of Sapper's quote
   --approve            for scan: if the lane needs a Permit2 approval first, send it from SAPPER_KEY's wallet
-  --rpc <url>          RPC for that approval (default $SAPPER_RPC_URL, else the chain's public endpoint)
+  --rpc <url>          RPC endpoint for the approval (default $SAPPER_RPC_URL, else the chain's public endpoint)
   --signature <0x..>   disclosure-key signature, instead of SAPPER_KEY, for key and open
   --rules <file>       JSON array of invariants to test, for prepare and scan (at most 32, 64 KB)
   --out <file>         write the opened report to a file readable by you only, instead of stdout
 
-SAPPER_KEY is the private key of the wallet that pays, owns the contract and opens the report: 64 hex
-characters, with or without 0x. It stays on this machine: only signatures leave it, and with --approve
-the one approval transaction.
-A Solana wallet pays the Solana lane with a stock x402 SVM client instead.`;
+SAPPER_KEY is the private key of the wallet that controls the contract, pays and opens the report:
+64 hex characters, with or without 0x. It stays on this machine: only signatures leave it, and with
+--approve the one approval transaction. A Solana wallet pays the Solana lane with a stock x402 SVM
+client instead.`;
 
 function die(message) {
   process.stderr.write(`${message}\n`);
