@@ -21,13 +21,13 @@ To build the plugin yourself, pack it from this repository. Packing needs [Bun](
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
 cd sapper-sdk/hardhat && npm ci
-npm pack    # builds dist/ and writes sapper-agents-hardhat-sapper-0.2.0.tgz
+npm pack    # builds dist/ and writes sapper-agents-hardhat-sapper-*.tgz
 ```
 
 Then install the tarball in your Hardhat project:
 
 ```sh
-npm install --save-dev /path/to/sapper-sdk/hardhat/sapper-agents-hardhat-sapper-0.2.0.tgz
+npm install --save-dev /path/to/sapper-sdk/hardhat/sapper-agents-hardhat-sapper-*.tgz
 ```
 
 Install the tarball, not the folder: `npm install /path/to/sapper-sdk/hardhat` links the folder, and Hardhat then stops with `ERR_MODULE_NOT_FOUND` until its `dist/` is built.
@@ -52,6 +52,29 @@ export default defineConfig({
     rules: "sapper.rules.json",
   },
 });
+```
+
+Put your rules beside it in `sapper.rules.json`, a JSON array:
+
+```json
+[
+  {
+    "id": "owner-fixed",
+    "description": "The vault stays owned by the account that deployed it",
+    "lhs": { "call": { "target": "$RewardsVault", "fn": "owner() view returns (address)" } },
+    "op": "==",
+    "rhs": { "const": "$deployer" },
+    "severity": "Critical"
+  },
+  {
+    "id": "reserves-cover-unpaid",
+    "description": "The vault holds every reward funded and not yet paid",
+    "lhs": { "call": { "target": "$RewardsVault", "fn": "reserves() view returns (uint256)" } },
+    "op": ">=",
+    "rhs": { "call": { "target": "$RewardsVault", "fn": "unpaid() view returns (uint256)" } },
+    "severity": "High"
+  }
+]
 ```
 
 Create a CI token in the console under **Pull requests**, then run:
@@ -107,17 +130,19 @@ The `sapper` section takes the same fields as the `sapper.json` of the Sapper Gi
 
 `$RewardsVault` stands for that contract's address on the fork, and `$deployer` for the fresh account that deployed it. Amounts may be written as `10 ether` or `5 gwei` anywhere a number goes.
 
-A rule compares two values, each a view call or a constant:
+A rule compares two values, each a view call or a constant. `rules` is an array of them, inline or in its file:
 
 ```json
-{
-  "id": "owner-fixed",
-  "description": "The vault stays owned by the account that deployed it",
-  "lhs": { "call": { "target": "$RewardsVault", "fn": "owner() view returns (address)" } },
-  "op": "==",
-  "rhs": { "const": "$deployer" },
-  "severity": "Critical"
-}
+[
+  {
+    "id": "owner-fixed",
+    "description": "The vault stays owned by the account that deployed it",
+    "lhs": { "call": { "target": "$RewardsVault", "fn": "owner() view returns (address)" } },
+    "op": "==",
+    "rhs": { "const": "$deployer" },
+    "severity": "Critical"
+  }
+]
 ```
 
 `op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. Each rule reads a contract the check deploys, or `$deployer`, as its target or an argument, so a check tests your code and nothing already live. With no rules, only value moved to the attacking account counts.
