@@ -54,7 +54,8 @@ The code is the same. These are the only changes, and a sync has to keep them.
 - **READMEs.** Each npm package's README also shows how to build it from a clone, and the Python READMEs say the
   packages are not on PyPI yet and install them from a clone. `agents/README.md` describes the examples and tests
   without the monorepo's local stack, `operator/README.md` has its own Example and Tests sections, and the Snap's
-  `scripts/readme.template.md` (from which `npm run build` writes its README) has its own install and Tests sections.
+  `scripts/readme.template.md` (from which `npm run build` writes its README) has its own install section. The Snap's
+  notes on its generated files and tests are in [The MetaMask Snap](#the-metamask-snap) below, not in its npm README.
 
 ## Syncing
 
@@ -76,6 +77,30 @@ from the monorepo, so the public paths in its comments stay. Then move the submo
 that matches, run every package's tests (README, Tests) and update the commit named at the top of this file.
 
 A fix made here goes into the same file under `integrations/` in the monorepo, so the next sync carries it back.
+
+## The MetaMask Snap
+
+### Generated files
+
+`metamask-snap/src/deployment.ts`, and the chain's name in `snap.manifest.json`, `package.json` and `README.md`, come
+from Sapper's deployment record in `contracts/deployments`, and `npm run build` writes them first. To check them without
+writing, run `node scripts/sync-deployment.mjs --check` in `metamask-snap`: it prints one line saying they are up to
+date, or exits with 1 and names the stale ones. `--help` lists the other options. Edit `scripts/readme.template.md`,
+not `README.md`: npm shows the generated README, so links in the template are absolute.
+
+### Tests
+
+`npm test` builds the Snap, runs the unit tests and runs the Snap against a local chain with Sapper's contracts
+deployed by their own scripts. It needs [Foundry](https://getfoundry.sh) v1.8.1, [Bun](https://bun.sh), and the
+`contracts` submodule with its dependencies installed. `npm run test:robinhood` runs the same tests on a build for
+Robinhood Chain, then rebuilds for the default home chain.
+
+```sh
+git submodule update --init                  # at the repository root
+cd metamask-snap
+(cd ../contracts && forge soldeer install)
+npm ci && npm test && npm run test:robinhood
+```
 
 ## Versions and tags
 

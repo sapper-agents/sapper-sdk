@@ -43,6 +43,7 @@ const HOMES = {
     keyword: 'robinhood-chain',
     rpc: 'https://rpc.mainnet.chain.robinhood.com',
     explorer: 'https://robinhoodchain.blockscout.com',
+    native: 'ETH',
     asset: { symbol: 'USDG', decimals: 6, address: '0x5fc5360d0400a0fd4f2af552add042d716f1d168' },
     logs: { maxSpan: 10_000_000 },
   },
@@ -52,6 +53,7 @@ const HOMES = {
     keyword: 'elysium',
     rpc: 'https://rpc.elysium.kinetiq.xyz',
     explorer: 'https://elysium.kinetiq.xyz',
+    native: 'HYPE',
     asset: { symbol: 'USDC', decimals: 6, address: '0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65' },
     logs: { maxSpan: 10_000_000 },
   },
@@ -169,7 +171,11 @@ function outputs(h) {
   const readme = readFileSync(at('scripts/readme.template.md'), 'utf8')
     .replaceAll('{{network}}', h.network)
     .replaceAll('{{asset}}', h.asset.symbol)
-    .replaceAll('{{chainId}}', String(h.id));
+    .replaceAll('{{chainIdHex}}', `0x${h.id.toString(16)}`)
+    .replaceAll('{{chainId}}', String(h.id))
+    .replaceAll('{{rpc}}', h.rpc)
+    .replaceAll('{{explorer}}', h.explorer)
+    .replaceAll('{{native}}', h.native);
   return {
     'src/deployment.ts': moduleSource(h),
     'snap.manifest.json': pretty(manifest),

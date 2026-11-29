@@ -4,7 +4,9 @@ Before you confirm a transaction on {{network}}, this Snap shows whether the con
 [Sapper](https://sapperagents.com) and what its owner's bounty pot holds.
 
 It runs in the MetaMask browser extension, version 13.54 or later. A dapp installs it from npm: find MetaMask among
-the wallets the page announces ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), then request the Snap.
+the wallets the page announces ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), then request the Snap. The code
+runs in the page, and uses `await`, so load it as a module (`<script type="module">`) or put it inside an async
+function.
 
 ```js
 const metamask = await new Promise((resolve) => {
@@ -29,10 +31,39 @@ await metamask.request({
 });
 ```
 
-To run a build of your own, use [MetaMask Flask](https://docs.metamask.io/snaps/get-started/install-flask/). The build
-reads Sapper's deployment record from the `contracts` submodule, so run `git submodule update --init` at the
-repository root first, then `npm ci && npm run build && npm run serve` here. A dapp requests
-`local:http://localhost:8080` the same way.
+The Snap reads {{network}} through the user's MetaMask, so MetaMask needs {{network}} among its networks. The page can
+add it; MetaMask asks the user to approve:
+
+```js
+await metamask.request({
+  method: 'wallet_addEthereumChain',
+  params: [{
+    chainId: '{{chainIdHex}}',
+    chainName: '{{network}}',
+    nativeCurrency: { name: '{{native}}', symbol: '{{native}}', decimals: 18 },
+    rpcUrls: ['{{rpc}}'],
+    blockExplorerUrls: ['{{explorer}}'],
+  }],
+});
+```
+
+Users can also add it themselves in MetaMask as a custom network: chain ID {{chainId}},
+RPC URL `{{rpc}}`, currency symbol {{native}}. Without it, the panel says it could not read {{network}}.
+
+## Run a build of your own
+
+Use [MetaMask Flask](https://docs.metamask.io/snaps/get-started/install-flask/). The build reads Sapper's deployment
+record from the `contracts` submodule of [sapper-sdk](https://github.com/sapper-agents/sapper-sdk), so clone it with
+its submodules, then build and serve the Snap from its
+[`metamask-snap`](https://github.com/sapper-agents/sapper-sdk/tree/main/metamask-snap) folder:
+
+```sh
+git clone --recurse-submodules https://github.com/sapper-agents/sapper-sdk.git
+cd sapper-sdk/metamask-snap
+npm ci && npm run build && npm run serve
+```
+
+A dapp requests `local:http://localhost:8080` the same way.
 
 ## What the panel shows
 
@@ -78,26 +109,9 @@ finding record as unavailable. It never shows a partial count.
 
 ## See what the Snap shows for a contract
 
+From a clone of [sapper-sdk](https://github.com/sapper-agents/sapper-sdk), after `npm ci` in `metamask-snap`,
 `npm run inspect -- <address> [rpc-url]` prints the panel this build shows for a contract on {{network}}, read live
-through the chain's public RPC, or through the RPC you give. It needs [Bun](https://bun.sh).
-
-## Generated files
-
-`src/deployment.ts`, and the chain's name in `snap.manifest.json`, `package.json` and this README, come from Sapper's
-deployment record in `contracts/deployments`, and `npm run build` writes them first. To check them without writing,
-run `node scripts/sync-deployment.mjs --check`: it prints one line saying they are up to date, or exits with 1 and
-names the stale ones. `--help` lists the other options. Edit `scripts/readme.template.md`, not this README.
-
-## Tests
-
-`npm test` builds the Snap, runs the unit tests and runs the Snap against a local chain with Sapper's contracts deployed
-by their own scripts. It needs [Foundry](https://getfoundry.sh) v1.8.1, and the `contracts` submodule with its
-dependencies installed. From a clone:
-
-```sh
-git submodule update --init                  # at the repository root
-(cd ../contracts && forge soldeer install)   # from metamask-snap
-npm ci && npm test
-```
+through the chain's public RPC, or through the RPC you give. It needs [Bun](https://bun.sh), and not the submodule.
+An RPC that serves another chain is refused with the chain it serves.
 
 <!-- Generated from scripts/readme.template.md by scripts/sync-deployment.mjs. Edit the template. -->
