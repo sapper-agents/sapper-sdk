@@ -7,8 +7,12 @@ import { render } from '../src/ui';
 import { lines } from '../test/rpc';
 
 const [address, url = HOME.rpc] = process.argv.slice(2);
-if (!address || !/^0x[0-9a-fA-F]{40}$/u.test(address)) {
+if (!address) {
   console.error('Usage: npm run inspect -- <address> [rpc-url]');
+  process.exit(1);
+}
+if (!/^0x[0-9a-fA-F]{40}$/u.test(address)) {
+  console.error(`${address} is not an address: it needs 0x and 40 hex characters.`);
   process.exit(1);
 }
 // Scheme, host and port only: an RPC URL often carries a provider key.
