@@ -274,6 +274,21 @@ jobs:
           out=$(AGENT_KEY=0x$(openssl rand -hex 32) node example.ts)
           echo "$out"
           echo "$out" | grep -Eq '^(\{"summary"|Sapper: )'
+      - name: the ElizaOS plugin loads from its tarball as its README shows, with no warning about it
+        run: |
+          mkdir "$RUNNER_TEMP/eliza" && cd "$RUNNER_TEMP/eliza" && npm init -y > /dev/null && npm pkg set type=module
+          npm i --no-audit --no-fund @elizaos/core@2.0.5 @elizaos/plugin-sql@2.0.5 viem "$RUNNER_TEMP"/packs/sapper-agents-client-*.tgz "$RUNNER_TEMP"/packs/sapper-agents-plugin-sapper-*.tgz
+          # The README's first script, logging warnings, and printing the Sapper actions once the runtime is up.
+          node -e '
+            const s = require("fs").readFileSync(process.argv[1], "utf8");
+            const code = /```ts\n([\s\S]*?)```/.exec(s)[1].replace("plugins: [sqlPlugin, sapperPlugin],", "plugins: [sqlPlugin, sapperPlugin], logLevel: \"warn\",");
+            if (!code.includes("logLevel")) throw new Error("The README script no longer loads [sqlPlugin, sapperPlugin].");
+            process.stdout.write(`${code}\nconsole.log(runtime.actions.map((a) => a.name).filter((n) => n.startsWith("SAPPER_")).join(" "));\nprocess.exit(0);\n`);
+          ' "$GITHUB_WORKSPACE/agents/typescript/plugin-sapper/README.md" > load.mjs
+          out=$(SECRET_SALT=ci node load.mjs 2>&1)
+          echo "$out"
+          echo "$out" | grep -qx "SAPPER_CHECK_CONTRACT SAPPER_SCAN_CONTRACT SAPPER_SCAN_RESULT"
+          ! echo "$out" | grep -i "warn" | grep -i sapper
       - name: the agent packages import from their tarballs in a Node ESM script
         run: |
           mkdir "$RUNNER_TEMP/agents" && cd "$RUNNER_TEMP/agents" && npm init -y > /dev/null && npm pkg set type=module
