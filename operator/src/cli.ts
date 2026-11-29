@@ -197,13 +197,13 @@ async function main() {
   const stake = (v: bigint) => tokens(v, b.contracts.stakeToken);
   const units = (v: string) => parseUnits(v, b.contracts.stakeToken.decimals);
   if (command === "agent") return print({ agentId: await b.createAgent(values.uri) });
-  if (command === "register") return print({ tx: (await b.register(BigInt(values.agent ?? fail("--agent is required")), values.stake ? units(values.stake) : undefined)).transactionHash });
+  if (command === "register") return print({ tx: (await b.register(BigInt(values.agent ?? fail("--agent is required: the id of your ERC-8004 agent, which sapper-operator breaker agent prints")), values.stake ? units(values.stake) : undefined)).transactionHash });
   if (command === "claim") {
     const bundle = await readBundle();
     const check = await b.preflight(bundle);
     if (!check.confirmed) fail(`The bundle does not reproduce here: ${check.reason}. Claiming it would cost the bond and part of the stake.`);
     const severity = (values.severity ?? check.severity) as Severity;
-    if (!SEVERITIES.includes(severity)) fail(`--severity is one of ${SEVERITIES.join(", ")}`);
+    if (!SEVERITIES.includes(severity)) fail(`--severity is one of ${SEVERITIES.join(", ")}.`);
     return print(await b.claim(bundle, { title: values.title!, summary: values.summary!, severity }));
   }
   if (command === "status") {
@@ -215,7 +215,7 @@ async function main() {
     const r = await b.record();
     return print({ ...r, stake: stake(r.stake), unlockAt: date(r.unlockAt) });
   }
-  if (command === "close") return print({ tx: (await b.close((arg ?? fail("give a finding id")) as Hex)).transactionHash });
+  if (command === "close") return print({ tx: (await b.close((arg ?? fail("Give the finding id: sapper-operator breaker close <findingId>")) as Hex)).transactionHash });
   if (command === "withdraw") {
     const w = await b.withdraw();
     return print({ paid: tokens(w.paid, await b.bountyToken()), bondReturned: stake(w.bondReturned) });

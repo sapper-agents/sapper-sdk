@@ -4,20 +4,13 @@ Run a Sapper Checker, or claim findings as a Breaker operator. You put $SAPR at 
 
 **What you can lose.** A Checker that votes against the majority, or does not vote, loses 10% of its stake; three such losses remove the key. A Breaker whose claim fails replay loses its bond and 10% of its stake. Staking pays nothing by itself: payment follows findings you helped prove.
 
-Outside operators join when the operator network opens. It is not open yet: Sapper's settlement gate on Elysium names no operator registry, and `sapper-operator scopes` lists no contracts. Until it opens, registering and claiming stop with that reason, and `breaker check` still replays a bundle on your machine the way the Checkers will. [sapperagents.com/status](https://sapperagents.com/status) shows what runs today.
-
-Once it opens, outside operators work on the contracts whose owners opened them to the operator network. A contract that is not open is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
+The operator network is not open to outside operators yet: Sapper's settlement gate on Elysium names no operator registry, and `sapper-operator scopes` lists no contracts. Until it opens, registering and claiming stop with that reason, and `breaker check` already replays a bundle on your machine the way the Checkers will. [sapperagents.com/status](https://sapperagents.com/status) shows what runs today. Once it opens, outside operators work on the contracts whose owners opened them to the operator network; any other contract is tested by Sapper's own Breaker and replayed by Sapper-run Checkers only.
 
 The kit holds the replay engine every Checker runs (the same engine and formats as [sapper-replay](https://github.com/sapper-agents/sapper-replay)), a runner that commits and reveals for you, and a claim client for Breakers.
 
-## Requirements
+## Install
 
-- [Bun](https://bun.sh) 1.3 or later.
-- [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the kit refuses any other `anvil`. If another one comes first on your `PATH`, set `ANVIL_BIN` to the 1.8.1 binary.
-- An RPC endpoint for Sapper's home chain, Elysium (chain 99901), such as its public one, `https://rpc.elysium.kinetiq.xyz`, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
-- A funded key: HYPE for gas on Elysium and $SAPR for the stake.
-
-Install the kit with Bun:
+With [Bun](https://bun.sh) 1.3 or later:
 
 ```sh
 bun add -g @sapper-agents/operator        # puts sapper-operator in ~/.bun/bin
@@ -25,7 +18,7 @@ bun add -g @sapper-agents/operator        # puts sapper-operator in ~/.bun/bin
 
 The `sapper-operator` command starts with Node and runs the kit on Bun. `npm install -g @sapper-agents/operator` works the same way, with Bun on your `PATH` or named by `BUN`. On a machine with Bun and no Node, run `bun ~/.bun/bin/sapper-operator` instead.
 
-To run it from a clone of this repository instead:
+### From a clone
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-sdk.git
@@ -35,7 +28,15 @@ bun link                                  # puts sapper-operator in ~/.bun/bin
 
 Or skip the link and run it from the folder: `bun run src/cli.ts <command>`.
 
-Then set:
+## Set up
+
+The kit also needs:
+
+- [Foundry](https://getfoundry.sh) v1.8.1 for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the kit refuses any other `anvil`. If another one comes first on your `PATH`, set `ANVIL_BIN` to the 1.8.1 binary.
+- An RPC endpoint for Sapper's home chain, Elysium (chain 99901), such as its public one, `https://rpc.elysium.kinetiq.xyz`, and archive endpoints that serve past state on every chain whose findings you replay. A finding is replayed on the chain of the contract it names, which need not be the home chain.
+- A funded key: HYPE for gas on Elysium and $SAPR for the stake.
+
+Then set the key and the endpoints:
 
 ```sh
 export OPERATOR_KEY=0x...                           # the key that holds your stake, 64 hex characters, 0x optional
@@ -46,7 +47,7 @@ export ARCHIVE_RPC_URL=https://...                  # optional: chains without t
 
 A replay reads from `ARCHIVE_RPC_URL_<chain id>` for the bundle's chain, then `ARCHIVE_RPC_URL`, then `RPC_URL`. It refuses an endpoint that serves another chain, so a missing variable shows up as an error and never as a different result. In code, pass `archiveRpcs: { 8453: "https://..." }` and `archiveRpc`.
 
-`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses. It reads the terms from Sapper's API (`SAPPER_API`) and the contracts from `RPC_URL`'s chain, so it needs both. A read from the API that meets a 502 or 503 is sent once more. `sapper-operator <command> --help` explains one command, and `--version` prints the version, with or without Bun.
+`sapper-operator info` prints the current terms: minimum stake, bonds per severity, the exit cooldown and the contract addresses. It reads the terms from Sapper's API (`SAPPER_API`) and the contracts from `RPC_URL`'s chain, so it needs both. A read from the API that gets a 502 or 503 is retried once. `sapper-operator <command> --help` explains one command, and `--version` prints the version, with or without Bun.
 
 Amounts go in and come out in whole tokens, with the token's symbol: `checker stake 1000000` stakes 1,000,000 $SAPR, and `status` prints `"stake": "1,000,000 $SAPR"`. `info` rounds the minimum stake and the bonds up to two decimals, so a stake of the amount it shows meets them. Gas amounts in errors carry the chain's own token, HYPE on Elysium. Dates print in UTC, and the runner starts each log line with the time.
 
@@ -76,8 +77,8 @@ If no bundle matching the claim was filed, every Checker votes the same failed r
 Things that cost stake:
 
 - **A missed window.** Commits are due within the commit window (5 minutes by default) and reveals within the reveal window (30 minutes). Keep the runner online and its RPC healthy.
-- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal, readable by your user only. Without the file a commit cannot be revealed. Each key needs its own file (`--state`), and one runner holds a file at a time: a second runner on the same file refuses to start. The runner also refuses a folder it cannot write and a file it cannot read, and never writes over one; restore it from a backup, or move it aside to start fresh.
-- **A different result.** Use the Foundry release above and an RPC that serves the pinned block correctly.
+- **A lost state file.** Salts wait in `sapper-checker.json` between commit and reveal, readable by your user only, and without the file a commit cannot be revealed. Give each key its own file (`--state`). One runner holds a file at a time, so a second runner on the same file refuses to start. The runner also refuses a folder it cannot write or a file it cannot read, and never writes over that file: restore it from a backup, or move it aside to start fresh.
+- **A different result.** Use the Foundry release in [Set up](#set-up) and an RPC that serves the pinned block correctly.
 
 ### Keep the runner online
 

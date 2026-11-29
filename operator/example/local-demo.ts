@@ -1,7 +1,7 @@
 // Runs an outside Breaker and an outside Checker from claim to payout: bun example/local-demo.ts <watched contract>
 // It needs Sapper's operator API (SAPPER_API) and a chain running Sapper's contracts (RPC_URL) with that contract
-// open to the operator network. `bun test` runs the same flow in-process. The keys are anvil's published development keys 8 and 9, which a default anvil funds; register and
-// stake them on the operator network first.
+// open to the operator network. `bun test` runs the same flow in-process. The keys are anvil's published development
+// keys 8 and 9, which a default anvil funds; register and stake them on the operator network first.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPublicClient, encodeFunctionData, formatUnits, http, parseAbi, parseEther, type Address } from "viem";
