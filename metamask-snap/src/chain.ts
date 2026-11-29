@@ -69,8 +69,8 @@ export type Reader = ReturnType<typeof reader>;
 /**
  * Reads logs from `from` to `to` in windows the RPC accepts, starting at the widest the home chain's
  * public RPC answers. A refused window, too wide or holding more logs than the RPC returns, is split
- * in half and retried; after `budget` requests the scan gives up and returns null rather than a
- * partial count.
+ * in half and retried; after `budget` requests the scan gives up and returns null, so a count is
+ * never partial.
  */
 export async function scanLogs(
   r: Reader,

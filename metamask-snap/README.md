@@ -50,21 +50,6 @@ await metamask.request({
 Users can also add it themselves in MetaMask as a custom network: chain ID 99901,
 RPC URL `https://rpc.elysium.kinetiq.xyz`, currency symbol HYPE. Without it, the panel says it could not read Elysium.
 
-## Run a build of your own
-
-Use [MetaMask Flask](https://docs.metamask.io/snaps/get-started/install-flask/). The build reads Sapper's deployment
-record from the `contracts` submodule of [sapper-sdk](https://github.com/sapper-agents/sapper-sdk), so clone it with
-its submodules, then build and serve the Snap from its
-[`metamask-snap`](https://github.com/sapper-agents/sapper-sdk/tree/main/metamask-snap) folder:
-
-```sh
-git clone --recurse-submodules https://github.com/sapper-agents/sapper-sdk.git
-cd sapper-sdk/metamask-snap
-npm ci && npm run build && npm run serve
-```
-
-A dapp requests `local:http://localhost:8080` the same way.
-
 ## What the panel shows
 
 - **Watched or not.** Whether the owner opted the contract in, since when, and which account did. A contract whose
@@ -106,6 +91,21 @@ Sapper's deployment record:
 
 Log queries are split to fit the RPC's limits. If the RPC refuses them, the panel still shows the pot and marks the
 finding record as unavailable. It never shows a partial count.
+
+## Run a build of your own
+
+Use [MetaMask Flask](https://docs.metamask.io/snaps/get-started/install-flask/). The build reads Sapper's deployment
+record from the `contracts` submodule of [sapper-sdk](https://github.com/sapper-agents/sapper-sdk), so clone it with
+its submodules, then build and serve the Snap from its
+[`metamask-snap`](https://github.com/sapper-agents/sapper-sdk/tree/main/metamask-snap) folder:
+
+```sh
+git clone --recurse-submodules https://github.com/sapper-agents/sapper-sdk.git
+cd sapper-sdk/metamask-snap
+npm ci && npm run build && npm run serve
+```
+
+A dapp requests it as `local:http://localhost:8080`, with the same `wallet_requestSnaps` call.
 
 ## See what the Snap shows for a contract
 

@@ -1,7 +1,7 @@
 import { DEPLOYMENT } from '../src/deployment';
 
-// What a build for each home chain must say and do. Written out here rather than read from the
-// generated module, so a wrong entry in the generator fails a test.
+// What a build for each home chain must say and do, written out by hand so a wrong entry in the
+// generator fails a test.
 export const HOMES: Record<number, { network: string; asset: string; chainIdHex: string; explorer: string; rpc: string }> = {
   4663: {
     network: 'Robinhood Chain',

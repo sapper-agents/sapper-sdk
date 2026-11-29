@@ -1,16 +1,4 @@
-// Generates everything the Snap compiles in for its home chain: src/deployment.ts, and the chain's
-// name in snap.manifest.json, package.json and README.md. Runs before every build.
-//
-// Home chain: HOME_CHAIN_ID when set; otherwise Elysium, where Sapper settles, or Robinhood Chain in a
-// folder without 99901.json. SNAP_DEPLOYMENTS_DIR names another folder of deployment files, for a build
-// against a local chain; --release refuses such a build.
-//
-//   node scripts/sync-deployment.mjs            write the generated files
-//   node scripts/sync-deployment.mjs --check    exit 1 if one of them is stale
-//   node scripts/sync-deployment.mjs --release  --check, and the source must be contracts/deployments
-//   node scripts/sync-deployment.mjs --source   print the home chain and its deployment files as JSON
-//   node scripts/sync-deployment.mjs --print    print the generated files as JSON and write nothing
-//   node scripts/sync-deployment.mjs --help     print this usage and write nothing
+// Runs before every build. USAGE says what it generates and how.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
