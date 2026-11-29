@@ -34,6 +34,57 @@ Install the tarball, not the folder: `npm install /path/to/sapper-sdk/hardhat` l
 
 ## Quick start
 
+This walks through a check of one contract in a new Hardhat 3 project. Save this one as `contracts/RewardsVault.sol`. It holds staking rewards for its owner to pay out, and it has a bug for Sapper to find:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+/// Holds the ETH a staking program pays out as rewards. The owner pays rewards, capped per payment.
+contract RewardsVault {
+    error NotOwner();
+    error AboveMaxPayout();
+
+    event Funded(address indexed from, uint256 amount);
+    event Paid(address indexed to, uint256 amount);
+
+    uint256 public immutable MAX_PAYOUT;
+    address public owner;
+    uint256 public totalFunded;
+    uint256 public totalPaid;
+
+    constructor(uint256 maxPayout) {
+        MAX_PAYOUT = maxPayout;
+    }
+
+    // The bug for Sapper to find: nothing stops a second call, so anyone can make themselves the owner.
+    function initialize(address owner_) external {
+        owner = owner_;
+    }
+
+    function fund() external payable {
+        totalFunded += msg.value;
+        emit Funded(msg.sender, msg.value);
+    }
+
+    function pay(address to, uint256 amount) external {
+        if (msg.sender != owner) revert NotOwner();
+        if (amount > MAX_PAYOUT) revert AboveMaxPayout();
+        totalPaid += amount;
+        emit Paid(to, amount);
+        payable(to).transfer(amount);
+    }
+
+    function reserves() external view returns (uint256) {
+        return address(this).balance;
+    }
+
+    function unpaid() external view returns (uint256) {
+        return totalFunded - totalPaid;
+    }
+}
+```
+
 With the plugin installed, add it and describe what to deploy in `hardhat.config.ts`:
 
 ```ts
@@ -113,11 +164,22 @@ The report is sealed to your disclosure key. Open it in the Sapper console:
 This check fails on High or higher.
 ```
 
-The command exits with 1 when a confirmed finding reaches the `failOn` severity (High by default) or when Sapper refuses the request, so it can gate a CI job. A pass exits with 0, and so does a check that stops before a result, or one sent to an API that does not offer preflight checks.
+## Exit codes
+
+The exit code can gate a CI job. It is 1 only for a finding that should stop the change, or for a run your own settings stopped:
+
+| Exit | When |
+|---|---|
+| 1 | A confirmed finding at the `failOn` severity or higher, High unless you set it. |
+| 1 | Sapper refused the run because of your input or limits: a price above `--max-price`, an option or config value it cannot use, a chain Sapper does not cover, a CI token or payer key it does not accept, or a Permit2 approval still to send. |
+| 1 | Sapper could not be reached, or failed, before the run started. |
+| 0 | No confirmed finding at `failOn` or higher, or an advisory. |
+| 0 | The run started and stopped before a result: it ran out of time, or contact was lost. It keeps running, and its result appears in the Sapper console. |
+| 0 | Nothing ran, because the API does not offer preflight checks. The task says so and links the status page. |
 
 ## Describing the deployment
 
-The `sapper` section takes the same fields as the `sapper.json` of the Sapper GitHub Action. A `sapper.json` in the project root works too, and `--file` points at another one.
+The `sapper` section takes the same fields as the `sapper.json` of the Sapper GitHub Action. A `sapper.json` in the project root works too, and `--file` points at another one; it may also set `failOn`. A key the plugin does not read prints a warning naming it, in a JavaScript config too, and `contract` in place of `contracts` is an error.
 
 | Field | Meaning |
 |---|---|
@@ -126,7 +188,7 @@ The `sapper` section takes the same fields as the `sapper.json` of the Sapper Gi
 | `rules` | Your rules, inline or as the path of a JSON file. Same format as registering a contract in the console. |
 | `watchTokens` | Tokens whose balance Sapper also watches on the attacking account. |
 | `primary` | The contract the report is about. Defaults to the first one. |
-| `chainId` | The chain to deploy onto. Defaults to Sapper's home chain; another chain must be one Sapper watches. |
+| `chainId` | The chain to deploy onto. Defaults to Sapper's home chain; another chain must be one Sapper covers, and any other is refused before anything is built or paid. |
 
 `$RewardsVault` stands for that contract's address on the fork, and `$deployer` for the fresh account that deployed it. Amounts may be written as `10 ether` or `5 gwei` anywhere a number goes.
 
@@ -156,8 +218,8 @@ Contracts are built with the `production` build profile, the one Hardhat Ignitio
 | `failOn` | `--fail-on` | `high` | Exit with 1 on a confirmed finding at this severity or higher: `critical`, `high`, `medium`, `low` or `never`. |
 | `maxPrice` | `--max-price` | `25` | Most a run may cost when paying per run, in US dollars above 0 and at most 1,000, whichever lane pays. |
 | `payWith` | `--pay-with` | `budget` with a token, `x402` with a key | `scan-time` pays from the scan time of the workspace (token) or the wallet (key). |
-| `lane` | `--lane` | first one offered, other than `sapr` | The lane a payer key pays on: `base`, `elysium`, `sapr` or `home`. |
-| `approvePermit2` | `--approve-permit-2` | `false` | Send the Permit2 approval a run on Elysium needs, then pay. `--approve-permit2` works too. |
+| `lane` | `--lane` | first one offered, other than `sapr` | The lane a payer key pays on: `elysium` or `sapr` today, `base` or `home` when Sapper offers them. |
+| `approvePermit2` | `--approve-permit-2` | `false` | Send the Permit2 approval a run on Elysium needs, then pay. `--approve-permit2` works too, as `--help` says. |
 | `rpcUrl` | | `SAPPER_RPC_URL`, else the chain's public RPC | Endpoint for that approval. |
 | `chainId` | `--chain-id` | Sapper's home chain | The chain to deploy onto. |
 | `token` | | `SAPPER_CI_TOKEN` | CI token from the console. Set this or `payerKey`, not both. |
@@ -182,14 +244,14 @@ sapper: { payerKey: configVariable("SAPPER_PAYER_KEY"), /* ... */ },
 SAPPER_PAYER_KEY=0x... npx hardhat sapper --max-price 25
 ```
 
-Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed by that wallet on the first lane Sapper offers that it can pay, or on the one `--lane` names. $SAPR pays only when `--lane sapr` names it; its `--max-price` is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names:
+Each run pays Sapper's one-off price over [x402](https://www.x402.org), signed by that wallet on the first lane Sapper offers that it can pay, or on the one `--lane` names. Sapper offers two lanes today, both on Elysium: USDC, and $SAPR at a discount. $SAPR pays only when `--lane sapr` names it; its `--max-price` is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. The plugin also pays on Base, or on the home chain's own lane, when Sapper's offer includes them:
 
 | Lane | Pays with | Signed as |
 |---|---|---|
 | `elysium` | USDC on Elysium | a Permit2 transfer, after an approval of Permit2 for the run's USDC |
 | `sapr` | $SAPR on Elysium, at the quoted discount | a Permit2 transfer, after an approval of Permit2 for the run's $SAPR |
-| `base` | USDC on Base | a transfer authorization |
-| `home` | the home chain's own lane, where its dollar token takes transfer authorizations | a transfer authorization |
+| `base` | USDC on Base, when Sapper offers it | a transfer authorization |
+| `home` | the home chain's own lane, when Sapper offers it and its dollar token takes transfer authorizations | a transfer authorization |
 
 The payment settles only after your contracts deploy on the fork, and a signed payment is valid for 15 minutes at most.
 
@@ -213,7 +275,7 @@ SAPPER_PAYER_KEY=0x... npx hardhat sapper --pay-with scan-time
     SAPPER_CI_TOKEN: ${{ secrets.SAPPER_CI_TOKEN }}
 ```
 
-On GitHub Actions the run is labelled with the repository, the pull request and a link to the workflow run. Elsewhere it carries the repository, the branch and, when your files match it, the commit.
+On GitHub Actions the run is labelled with the repository, the pull request and a link to the workflow run. Elsewhere it carries the repository, the branch and, when your files match it, the commit, and the task's messages call it a preflight check.
 
 ## What runs where
 

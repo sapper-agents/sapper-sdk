@@ -290,6 +290,25 @@ jobs:
           echo "$out"
           echo "$out" | grep -qx "SAPPER_CHECK_CONTRACT SAPPER_SCAN_CONTRACT SAPPER_SCAN_RESULT"
           ! echo "$out" | grep -i "warn" | grep -i sapper
+      - name: the Hardhat Quick start runs as its README shows, in a new Hardhat 3 project against a stand-in API
+        run: |
+          mkdir "$RUNNER_TEMP/quickstart" && cd "$RUNNER_TEMP/quickstart" && npm init -y > /dev/null && npm pkg set type=module
+          npm i --no-audit --no-fund -D hardhat@3 "$RUNNER_TEMP"/packs/sapper-agents-hardhat-sapper-*.tgz
+          node -e '
+            const fs = require("fs");
+            const q = fs.readFileSync(process.argv[1], "utf8").split("## Quick start")[1].split("## What you see")[0];
+            const block = (lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec(q)[1];
+            fs.mkdirSync("contracts");
+            fs.writeFileSync("contracts/RewardsVault.sol", block("solidity"));
+            fs.writeFileSync("hardhat.config.ts", block("ts"));
+            fs.writeFileSync("sapper.rules.json", block("json"));
+          ' "$GITHUB_WORKSPACE/hardhat/README.md"
+          PORT=8812 node "$GITHUB_WORKSPACE/hardhat/test/stand-in-api.mjs" &
+          for i in $(seq 50); do curl -fs http://127.0.0.1:8812/status > /dev/null && break; sleep 0.1; done
+          # The stand-in finds one Critical, so the task prints the counts and exits 1.
+          out=$(SAPPER_CI_TOKEN="sapper_ci_$(printf 'a%.0s' $(seq 43))" npx hardhat sapper --api-url http://127.0.0.1:8812) && exit 1
+          echo "$out"
+          echo "$out" | grep -qx "  Critical  1"
       - name: the agent packages import from their tarballs in a Node ESM script
         run: |
           mkdir "$RUNNER_TEMP/agents" && cd "$RUNNER_TEMP/agents" && npm init -y > /dev/null && npm pkg set type=module
