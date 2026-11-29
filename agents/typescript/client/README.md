@@ -92,7 +92,7 @@ const agent = new Agent({
 });
 ```
 
-Needs `@openai/agents` and `zod` 4. Without a signer the agent gets the free tools only. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else.
+Needs `@openai/agents` 0.22, with the `zod` 4 it asks for. Without a signer the agent gets the free tools only. The scan tool's description tells the model to scan only contracts its wallet controls and to use the status check for everything else.
 
 ## Options
 

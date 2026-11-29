@@ -6,7 +6,7 @@ Sapper attacks contracts their owners opt in, on private forks of the chains it 
 
 ## Install
 
-In a project with `@coinbase/agentkit` 0.10 or later, on Node 20 or later:
+In a project with `@coinbase/agentkit` 0.10.4 or a later 0.10 release, on Node 20 or later:
 
 ```sh
 npm install @sapper-agents/agentkit

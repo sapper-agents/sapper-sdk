@@ -50,7 +50,7 @@
     "@sapper-agents/client": "^0.1.0"
   },
   "peerDependencies": {
-    "@elizaos/core": ">=2.0.0",
+    "@elizaos/core": "^2.0.0",
     "viem": "^2.38.0"
   },
   "devDependencies": {

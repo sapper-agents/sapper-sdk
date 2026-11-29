@@ -54,7 +54,7 @@
     "libsodium-wrappers": "^0.8.4"
   },
   "peerDependencies": {
-    "@openai/agents": ">=0.22.0",
+    "@openai/agents": "~0.22.0",
     "viem": "^2.38.0"
   },
   "peerDependenciesMeta": {

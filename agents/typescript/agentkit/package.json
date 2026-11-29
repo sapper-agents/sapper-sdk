@@ -51,7 +51,7 @@
     "zod": "^3.23.8"
   },
   "peerDependencies": {
-    "@coinbase/agentkit": ">=0.10.0",
+    "@coinbase/agentkit": "~0.10.4",
     "viem": "^2.38.0"
   },
   "devDependencies": {
