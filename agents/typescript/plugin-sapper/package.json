@@ -47,16 +47,17 @@
   "license": "MIT",
   "author": "Sapper <hello@sapperagents.com>",
   "dependencies": {
-    "@sapper-agents/client": "^0.1.0",
-    "viem": "^2.58.0"
+    "@sapper-agents/client": "^0.1.0"
   },
   "peerDependencies": {
-    "@elizaos/core": ">=2.0.0"
+    "@elizaos/core": ">=2.0.0",
+    "viem": "^2.38.0"
   },
   "devDependencies": {
     "@elizaos/core": "2.0.5",
     "@types/bun": "^1.4.4",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "viem": "^2.58.0"
   },
   "agentConfig": {
     "pluginType": "elizaos:plugin:1.0.0",

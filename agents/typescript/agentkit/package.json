@@ -48,15 +48,16 @@
   "author": "Sapper <hello@sapperagents.com>",
   "dependencies": {
     "@sapper-agents/client": "^0.1.0",
-    "zod": "^3.23.8",
-    "viem": "^2.38.3"
+    "zod": "^3.23.8"
   },
   "peerDependencies": {
-    "@coinbase/agentkit": ">=0.10.0"
+    "@coinbase/agentkit": ">=0.10.0",
+    "viem": "^2.38.0"
   },
   "devDependencies": {
     "@coinbase/agentkit": "0.10.4",
     "@types/bun": "^1.4.4",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "viem": "^2.58.0"
   }
 }
