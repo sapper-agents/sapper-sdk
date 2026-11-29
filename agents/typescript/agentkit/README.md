@@ -42,6 +42,12 @@ import { sapperActionProvider } from "@sapper-agents/agentkit";
 import { createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+const key = process.env.AGENT_KEY ?? "";
+if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
+  console.error("Set AGENT_KEY to the wallet's private key: 0x and 64 hex characters.");
+  process.exit(1);
+}
+
 // AgentKit 0.10.4 sends usage events to Coinbase without waiting for them. Without a handler, a refused event stops Node.
 process.on("unhandledRejection", (reason) => console.warn("Unhandled rejection:", reason));
 
@@ -51,7 +57,7 @@ const elysium = defineChain({
   nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.elysium.kinetiq.xyz"] } },
 });
-const account = privateKeyToAccount(process.env.AGENT_KEY as `0x${string}`);
+const account = privateKeyToAccount(key as `0x${string}`);
 const walletProvider = new ViemWalletProvider(createWalletClient({ account, chain: elysium, transport: http() }));
 
 const agentkit = await AgentKit.from({ walletProvider, actionProviders: [sapperActionProvider()] });

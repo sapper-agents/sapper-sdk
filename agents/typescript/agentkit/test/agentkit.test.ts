@@ -149,3 +149,13 @@ test("an approval through a wallet whose RPC fails comes back as words that neve
   expect(out).not.toContain(SECRET);
   expect(api.orders.size).toBe(0);
 });
+
+test("the README script stops with one line when AGENT_KEY is missing or not a key", async () => {
+  const readme = await Bun.file(new URL("../README.md", import.meta.url)).text();
+  const script = /## Use it[\s\S]*?```ts\n([\s\S]*?)```/.exec(readme)![1]!;
+  const { AGENT_KEY: _, ...env } = process.env;
+  for (const key of [undefined, "", "0x1234", vectors.privateKey.slice(2)]) {
+    const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: new URL("..", import.meta.url).pathname, env: key === undefined ? env : { ...env, AGENT_KEY: key } });
+    expect({ code: run.exitCode, out: run.stdout.toString(), err: run.stderr.toString() }).toEqual({ code: 1, out: "", err: "Set AGENT_KEY to the wallet's private key: 0x and 64 hex characters.\n" });
+  }
+}, 30_000);

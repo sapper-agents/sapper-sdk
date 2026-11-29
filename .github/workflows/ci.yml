@@ -277,6 +277,9 @@ jobs:
           out=$(AGENT_KEY=0x$(openssl rand -hex 32) node example.ts)
           echo "$out"
           echo "$out" | grep -Eq '^(\{"summary"|Sapper: )'
+          # Without AGENT_KEY it stops before viem sees the key, with one line.
+          out=$(env -u AGENT_KEY node example.ts 2>&1) && exit 1
+          test "$out" = "Set AGENT_KEY to the wallet's private key: 0x and 64 hex characters."
       - name: the ElizaOS plugin loads from its tarball as its README shows, with no warning about it
         run: |
           mkdir "$RUNNER_TEMP/eliza" && cd "$RUNNER_TEMP/eliza" && npm init -y > /dev/null && npm pkg set type=module
