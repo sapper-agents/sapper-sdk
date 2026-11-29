@@ -8,7 +8,7 @@
     "directory": "metamask-snap"
   },
   "source": {
-    "shasum": "zIlXk/dxP2tAlL92NUmzbuQekXngT2/qoG+/EKJQHtc=",
+    "shasum": "aifZltDPN/EMOs8OoIqxhXOX5JZPTLIRkTLri2WRQGk=",
     "location": {
       "npm": {
         "filePath": "dist/bundle.js",

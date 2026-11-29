@@ -117,14 +117,14 @@ describe('transaction insight', () => {
 
   it('reads nothing on other networks', async () => {
     const { text, calls } = await insight(stack.watched, {}, 'eip155:1');
-    expect(text).toEqual([`Sapper watches contracts on ${network}. This transaction is on another network.`]);
+    expect(text).toEqual([`This Snap reads Sapper's contracts on ${network}. This transaction is on another network, so there is nothing to show.`]);
     expect(calls).toEqual([]);
   });
 
   it("treats Sapper's other home chain as another network", async () => {
     for (const to of [stack.watched, DEPLOYMENT.contracts.SapperBountyPot] as const) {
       const { text, calls, requests } = await insight(to, {}, `eip155:${otherHome}`);
-      expect(text).toEqual([`Sapper watches contracts on ${network}. This transaction is on another network.`]);
+      expect(text).toEqual([`This Snap reads Sapper's contracts on ${network}. This transaction is on another network, so there is nothing to show.`]);
       expect(calls).toEqual([]);
       expect(requests).toEqual([]);
     }

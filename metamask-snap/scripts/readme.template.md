@@ -63,7 +63,7 @@ RPC URL `{{rpc}}`, currency symbol {{native}}. Without it, the panel says it cou
 Watched means an owner opted the contract in and funds a pot that pays for confirmed bugs. It is not a safety
 rating or an audit.
 
-On any other network the panel shows one line and reads nothing.
+The Snap reads Sapper's contracts on {{network}}. On any other network the panel says so in one line and reads nothing.
 
 ## Permissions
 

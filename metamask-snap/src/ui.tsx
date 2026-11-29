@@ -24,7 +24,7 @@ export function render(insight: Insight) {
     case 'other-chain':
       return (
         <Box>
-          <Text>{`Sapper watches contracts on ${NETWORK}. This transaction is on another network.`}</Text>
+          <Text>{`This Snap reads Sapper's contracts on ${NETWORK}. This transaction is on another network, so there is nothing to show.`}</Text>
         </Box>
       );
     case 'deploy':

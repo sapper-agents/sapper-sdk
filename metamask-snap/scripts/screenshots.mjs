@@ -14,7 +14,7 @@ const captions = (home) => ({
   'empty-pot': ['An empty pot is flagged.', `Sapper holds new scans of a contract until its owner adds ${home.asset}.`],
   'not-watched': ['Unwatched contracts say so.', 'Upgradeable contracts show when their code last changed.'],
   'opted-out': ['Opt-outs are on the record.', 'The panel shows when the owner opted in, and that they have since opted out.'],
-  'other-network': ['Quiet on other networks.', `Sapper watches contracts on ${home.network}. Elsewhere, the Snap reads nothing.`],
+  'other-network': ['Quiet on other networks.', `This Snap reads Sapper's contracts on ${home.network}. Elsewhere it reads nothing.`],
 });
 
 const esc = (s) => String(s).replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
