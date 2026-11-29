@@ -8,7 +8,7 @@ import { ConfigError, preflightBody, type Config } from "../action/config.js";
 import { safeUrl } from "../action/render.js";
 import { dollarUnits, type Auth } from "../action/sapper.js";
 import { compiled } from "../artifacts.js";
-import { FAIL_ON, LANES, PAY_WITH, validateDeployment } from "../config.js";
+import { FAIL_ON, FILE_KEYS, LANES, PAY_WITH, unknownKeys, unknownText, validateDeployment, validateFailOn } from "../config.js";
 import { runContext } from "../context.js";
 import { preflight, type Io } from "../run.js";
 import type { SapperConfig, SapperFailOn, SapperLane, SapperPayWith } from "../types.js";
@@ -23,8 +23,9 @@ const fail = (message: string) => new HardhatPluginError(PLUGIN, message);
 // secp256k1's group order: a private key is a number from 1 to this, exclusive.
 const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
-// The deployment comes from --file, then the sapper section of hardhat.config, then sapper.json.
-export function deployment(root: string, config: SapperConfig, file?: string): { cfg: Config; label: string } {
+// The deployment comes from --file, then the sapper section of hardhat.config, then sapper.json. A sapper.json may also
+// set failOn.
+export function deployment(root: string, config: SapperConfig, file?: string, warn: (text: string) => void = (text) => console.warn(text)): { cfg: Config; label: string; failOn?: SapperFailOn } {
   if (!file && config.deployment) return { cfg: config.deployment as Config, label: "The sapper config" };
   const path = file ? (isAbsolute(file) ? file : join(root, file)) : join(root, "sapper.json");
   const label = relative(root, path) || path;
@@ -38,9 +39,26 @@ export function deployment(root: string, config: SapperConfig, file?: string): {
     throw fail(`${label} is not valid JSON: ${(err as Error).message}`);
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw fail(`${label} must be a JSON object.`);
-  const problems = validateDeployment(parsed as Record<string, unknown>, [], true);
+  const v = parsed as Record<string, unknown>;
+  const problems = [...validateDeployment(v, [], true), ...validateFailOn(v, [])];
   if (problems.length) throw fail(`${label} has problems:\n${problems.map((p) => `  ${p.path.join(".") || "(root)"}: ${p.message}`).join("\n")}`);
-  return { cfg: parsed as Config, label };
+  const unknown = unknownKeys(v, FILE_KEYS);
+  if (unknown.length) warn(`Warning: ${unknownText(label, unknown)}`);
+  return { cfg: parsed as Config, label, ...(v.failOn ? { failOn: v.failOn as SapperFailOn } : {}) };
+}
+
+// The chains Sapper's API lists. A chain outside them is refused before anything is built, priced or paid. While the
+// list does not answer, the API is left to say.
+async function covered(apiUrl: string, chainId: number) {
+  let chains: { id: number; name: string }[];
+  try {
+    const res = await fetch(`${apiUrl.replace(/\/$/, "")}/chains`, { signal: AbortSignal.timeout(10_000) });
+    chains = res.ok ? ((await res.json()) as { chains?: { id: number; name: string }[] }).chains ?? [] : [];
+  } catch {
+    return;
+  }
+  if (!Array.isArray(chains) || !chains.length || chains.some((c) => c.id === chainId)) return;
+  throw fail(`Sapper does not cover chain ${chainId}. Deploy onto one of the chains it covers: ${chains.map((c) => `${c.name} (${c.id})`).join(", ")}.`);
 }
 
 async function secret(variable: ResolvedConfigurationVariable | undefined, fallback: string | undefined, missing: unknown[]) {
@@ -95,19 +113,21 @@ export async function authFor(config: SapperConfig, env: NodeJS.ProcessEnv, pay:
 export async function sapperTask(args: Args, hre: HardhatRuntimeEnvironment, io: Io) {
   const config = hre.config.sapper;
   const root = hre.config.paths.root;
-  const failOn = (args.failOn ?? config.failOn).toLowerCase() as SapperFailOn;
-  if (!FAIL_ON.includes(failOn)) throw fail(`--fail-on must be one of ${FAIL_ON.join(", ")}.`);
-  const { cfg, label } = deployment(root, config, args.file);
+  if (args.failOn !== undefined && !FAIL_ON.includes(args.failOn.toLowerCase() as SapperFailOn)) throw fail(`--fail-on must be one of ${FAIL_ON.join(", ")}.`);
+  const chainId = args.chainId ? Number(args.chainId) : undefined;
+  if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) throw fail(`--chain-id must be a chain id such as 99901, got ${args.chainId}.`);
+  const apiUrl = args.apiUrl ?? config.apiUrl;
+  if (!safeUrl(apiUrl)) throw fail(`${args.apiUrl ? "--api-url" : "apiUrl"} must be an https URL, such as https://api.sapperagents.com. Plain http works only on localhost or 127.0.0.1.`);
+  const { cfg, label, failOn: fileFailOn } = deployment(root, config, args.file);
+  const failOn = (args.failOn ?? fileFailOn ?? config.failOn).toLowerCase() as SapperFailOn;
   const auth = await authFor(config, process.env, {
     maxPrice: args.maxPrice ?? config.maxPrice,
     payWith: args.payWith ?? config.payWith,
     lane: args.lane ?? config.lane,
     approve: args.approvePermit2 || config.approvePermit2,
   });
-  const chainId = args.chainId ? Number(args.chainId) : undefined;
-  if (chainId !== undefined && !(Number.isSafeInteger(chainId) && chainId > 0)) throw fail(`--chain-id must be a chain id such as 99901, got ${args.chainId}.`);
-  const apiUrl = args.apiUrl ?? config.apiUrl;
-  if (!safeUrl(apiUrl)) throw fail(`${args.apiUrl ? "--api-url" : "apiUrl"} must be an https URL, such as https://api.sapperagents.com. Plain http works only on localhost or 127.0.0.1.`);
+  const target = chainId ?? cfg.chainId;
+  if (target !== undefined) await covered(apiUrl, target);
 
   // Production profile by default, as Hardhat Ignition deploys: the code checked is the code you ship.
   if (!args.noCompile) await hre.tasks.getTask("build").run({ noTests: true, defaultBuildProfile: "production" });
@@ -123,7 +143,8 @@ export async function sapperTask(args: Args, hre: HardhatRuntimeEnvironment, io:
 
   io.print("");
   const ci = Boolean(process.env.CI) || process.env.GITHUB_ACTIONS === "true";
-  const outcome = await preflight(body, { apiUrl, auth, failOn, timeoutMinutes: config.timeoutMinutes, agent: `hardhat-sapper/${VERSION}`, ci }, io);
+  const pullRequest = body.context?.pullRequest !== undefined;
+  const outcome = await preflight(body, { apiUrl, auth, failOn, timeoutMinutes: config.timeoutMinutes, agent: `hardhat-sapper/${VERSION}`, ci, pullRequest }, io);
   return outcome.failed ? { success: false as const, error: outcome } : { success: true as const, value: outcome };
 }
 

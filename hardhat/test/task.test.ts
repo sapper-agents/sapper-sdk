@@ -331,6 +331,60 @@ describe("npx hardhat sapper", () => {
     assert.deepEqual(post.body.rules, []);
     assert.match(printed(), /Rules {6}none, so only value moved to an outside account counts/);
   });
+  it("reads failOn from a sapper.json, refuses a bad one, and warns about keys it does not read", async () => {
+    process.env.SAPPER_CI_TOKEN = TOKEN;
+    const dir = mkdtempSync(join(tmpdir(), "sapper-hh-file-"));
+    const warned: string[] = [];
+    mock.method(console, "warn", (line = "") => warned.push(String(line)));
+    writeFileSync(join(dir, "sapper.json"), JSON.stringify({ contracts: [{ name: "Vault" }], failOn: "critical", out: "out", maxprice: 30 }));
+    const high = { status: "found", findings: { Critical: 0, High: 1, Medium: 0, Low: 0 } };
+    assert.equal((await run({ file: join(dir, "sapper.json") }, api(high))).success, true);
+    assert.equal((await run({ file: join(dir, "sapper.json"), failOn: "high" }, api(high))).success, false);
+    assert.equal(warned.length, 2);
+    for (const w of warned) assert.match(w, /^Warning: \S*sapper\.json has a key hardhat-sapper does not read, and ignores: maxprice\.$/);
+
+    writeFileSync(join(dir, "bad.json"), JSON.stringify({ contract: [{ name: "Vault" }], failOn: "hgih" }));
+    const stub = api(high);
+    await assert.rejects(run({ file: join(dir, "bad.json") }, stub), /bad\.json has problems:\n {2}contract: Unknown key\. The contracts to deploy go in "contracts", an array such as \[\{ "name": "RewardsVault" \}\]\.\n {2}failOn: Expected one of critical, high, medium, low, never\./);
+    assert.equal(stub.calls.length, 0);
+  });
+
+  it("checks --chain-id before the price, and refuses a chain Sapper does not cover before anything is built or paid", async () => {
+    process.env.SAPPER_PAYER_KEY = KEY;
+    const stub = api({ status: "passed", findings: {} });
+    await assert.rejects(run({ chainId: "base", maxPrice: "0" }, stub), /--chain-id must be a chain id such as 99901, got base\./);
+    await assert.rejects(run({ chainId: "10" }, stub), /Sapper does not cover chain 10\. Deploy onto one of the chains it covers: Robinhood Chain \(4663\)\./);
+    assert.deepEqual(stub.calls.map((c) => `${c.method} ${c.path}`), ["GET /chains"]);
+  });
+
+  it("says preflight, never pull request, for a run that is not one, and passes on lost contact like on a timeout", async () => {
+    process.env.SAPPER_CI_TOKEN = TOKEN;
+    for (const k of Object.keys(process.env)) if (k.startsWith("GITHUB_")) delete process.env[k];
+    delete process.env.CI;
+    const stub = api({ status: "queued", findings: {} });
+    const lost = { ...stub, fetch: ((url: string | URL | Request, init?: RequestInit) => (new URL(String(url)).pathname === `/preflight/${ID}` ? Promise.resolve(Response.json({ error: "No run with that id." }, { status: 404 })) : stub.fetch(url, init))) as typeof fetch };
+    assert.equal((await run({}, lost)).success, true);
+    assert.match(printed(), /Lost contact while waiting for run 0b7c4e1e: No run with that id\. The check keeps running; its result appears in the Sapper console\.$/m);
+    lines = [];
+    const noId = { ...stub, fetch: ((url: string | URL | Request, init?: RequestInit) => (init?.method === "POST" ? Promise.resolve(Response.json({ status: "queued" }, { status: 202 })) : stub.fetch(url, init))) as typeof fetch };
+    assert.equal((await run({}, noId)).success, false);
+    assert.match(printed(), /Not started\. Sapper accepted the check but sent no run id the plugin can follow\. Its result appears in the Sapper console\.$/m);
+    lines = [];
+    await run({}, api({ status: "queued", findings: {} }, { refuse: [409, "Sapper's pull request checks are paused."] }));
+    assert.match(printed(), /Sapper's preflight checks are paused\./);
+    assert.doesNotMatch(printed(), /pull request/i);
+  });
+
+  it("says once why a CI token was refused", async () => {
+    process.env.SAPPER_CI_TOKEN = TOKEN;
+    await run({}, api({ status: "queued", findings: {} }, { refuse: [401, "This CI token is not valid or was revoked. Create a new one in the Sapper console."] }));
+    assert.match(printed(), /^Not started\. This CI token is not valid or was revoked\. Create a new one in the Sapper console\.$/m);
+    lines = [];
+    const bare = api({ status: "queued", findings: {} });
+    await run({}, { ...bare, fetch: ((url: string | URL | Request, init?: RequestInit) => (init?.method === "POST" ? Promise.resolve(new Response("{}", { status: 401 })) : bare.fetch(url, init))) as typeof fetch });
+    assert.match(printed(), /^Not started\. Sapper refused the CI token\. Check SAPPER_CI_TOKEN: it must hold a CI token from the Sapper console that has not been revoked\.$/m);
+  });
+
   it("passes with a notice when the API does not offer preflight checks, and fails when the API is not Sapper's", async () => {
     const closed = (status: Response) => ({
       calls: [] as Call[],

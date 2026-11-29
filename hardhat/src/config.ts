@@ -16,7 +16,29 @@ const ADDRESS_OR_REF = /^(0x[0-9a-fA-F]{40}|\$[A-Za-z_][A-Za-z0-9_]{0,63})$/;
 const OPS = ["==", "!=", ">=", "<=", ">", "<"];
 const SEVERITIES = ["Critical", "High", "Medium", "Low"];
 
+// The keys a deployment description takes, in hardhat.config's sapper section and in a sapper.json. A sapper.json also
+// takes failOn, and the GitHub Action's `out`, which the plugin does not read.
+const DEPLOYMENT_KEYS = ["contracts", "setup", "rules", "watchTokens", "primary", "chainId"];
+export const FILE_KEYS = [...DEPLOYMENT_KEYS, "failOn", "out"];
+export const SECTION_KEYS = [...DEPLOYMENT_KEYS, "failOn", "maxPrice", "payWith", "lane", "approvePermit2", "rpcUrl", "timeoutMinutes", "apiUrl", "token", "payerKey", "disclosureKey"];
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+// The known key a mistyped one most likely meant: the same word in another case, or with or without a plural s.
+const meant = (key: string, known: string[]) => known.find((k) => [key, `${key}s`, key.replace(/s$/, "")].some((c) => c.toLowerCase() === k.toLowerCase()));
+
+/**
+ * Keys the plugin does not read, each with the key it most likely meant. TypeScript names these; in a JavaScript
+ * config they would pass unnoticed.
+ */
+export function unknownKeys(v: Record<string, unknown>, known: string[]) {
+  return Object.keys(v)
+    .filter((k) => !known.includes(k))
+    .map((key) => ({ key, meant: meant(key, known) }));
+}
+
+export const unknownText = (where: string, unknown: { key: string; meant?: string }[]) =>
+  `${where} has ${unknown.length === 1 ? "a key" : "keys"} hardhat-sapper does not read, and ignores: ${unknown.map((u) => `${u.key}${u.meant ? ` (did you mean ${u.meant}?)` : ""}`).join(", ")}.`;
 const isAmount = (v: unknown) => typeof v === "bigint" || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) || (typeof v === "string" && /^\d+(\.\d+)?\s*(ether|gwei|wei)?$/.test(v.trim()));
 const isConfigVariable = (v: unknown) => isObject(v) && v._type === "ConfigurationVariable" && typeof v.name === "string";
 
@@ -47,7 +69,11 @@ function rules(v: unknown, at: Path, out: Problem[]) {
 /** Checks a deployment description: the `sapper` section of hardhat.config, or a sapper.json. */
 export function validateDeployment(v: Record<string, unknown>, at: Path, required: boolean): Problem[] {
   const out: Problem[] = [];
-  if (v.contracts === undefined) {
+  // "contract" for "contracts" leaves nothing to deploy, so it is an error rather than a key to ignore.
+  const misnamed = v.contracts === undefined ? Object.keys(v).find((k) => k !== "contracts" && meant(k, ["contracts"])) : undefined;
+  if (misnamed) {
+    out.push({ path: [...at, misnamed], message: `Unknown key. The contracts to deploy go in "contracts", an array such as [{ "name": "RewardsVault" }].` });
+  } else if (v.contracts === undefined) {
     if (required) out.push({ path: [...at, "contracts"], message: "List at least one contract to deploy." });
   } else if (!Array.isArray(v.contracts) || v.contracts.length === 0) {
     out.push({ path: [...at, "contracts"], message: "Expected a non-empty array of contracts." });
@@ -83,12 +109,18 @@ export function validateDeployment(v: Record<string, unknown>, at: Path, require
   return out;
 }
 
-export async function validateSapperConfig(userConfig: HardhatUserConfig): Promise<Problem[]> {
+/** A failOn from hardhat.config or a sapper.json. */
+export function validateFailOn(v: Record<string, unknown>, at: Path): Problem[] {
+  return v.failOn !== undefined && !FAIL_ON.includes(v.failOn as SapperFailOn) ? [{ path: [...at, "failOn"], message: `Expected one of ${FAIL_ON.join(", ")}.` }] : [];
+}
+
+export async function validateSapperConfig(userConfig: HardhatUserConfig, warn: (text: string) => void = (text) => console.warn(text)): Promise<Problem[]> {
   const v: unknown = userConfig.sapper;
   if (v === undefined) return [];
   if (!isObject(v)) return [{ path: ["sapper"], message: "Expected an object." }];
-  const out = validateDeployment(v, ["sapper"], false);
-  if (v.failOn !== undefined && !FAIL_ON.includes(v.failOn as SapperFailOn)) out.push({ path: ["sapper", "failOn"], message: `Expected one of ${FAIL_ON.join(", ")}.` });
+  const out = [...validateDeployment(v, ["sapper"], false), ...validateFailOn(v, ["sapper"])];
+  const unknown = unknownKeys(v, SECTION_KEYS).filter((u) => !out.some((p) => p.path[1] === u.key));
+  if (unknown.length) warn(`Warning: ${unknownText("The sapper section of the Hardhat config", unknown)}`);
   if (v.maxPrice !== undefined && !/^\d+(\.\d{1,6})?$/.test(String(v.maxPrice))) out.push({ path: ["sapper", "maxPrice"], message: "Expected an amount in US dollars, such as 25." });
   if (v.payWith !== undefined && !PAY_WITH.includes(v.payWith as SapperPayWith)) out.push({ path: ["sapper", "payWith"], message: `Expected one of ${PAY_WITH.join(", ")}.` });
   if (v.lane !== undefined && !LANES.includes(v.lane as SapperLane)) out.push({ path: ["sapper", "lane"], message: `Expected one of ${LANES.join(", ")}.` });

@@ -59,6 +59,15 @@ describe("the sapper section of hardhat.config", () => {
     assert.deepEqual(await paths({ apiUrl: "http://127.0.0.1:8800", rpcUrl: "http://127.0.0.1:8545" }), []);
   });
 
+  it("names contract for contracts, and warns about keys it does not read, which a JavaScript config would let pass", async () => {
+    const warned: string[] = [];
+    const check = async (sapper: unknown) => (await validateSapperConfig({ sapper } as never, (w) => warned.push(w))).map((e) => `${e.path.join(".")}: ${e.message}`);
+    assert.deepEqual(await check({ contract: [{ name: "Vault" }] }), ['sapper.contract: Unknown key. The contracts to deploy go in "contracts", an array such as [{ "name": "RewardsVault" }].']);
+    assert.deepEqual(warned, []);
+    assert.deepEqual(await check({ contracts: [{ name: "Vault" }], failon: "low", maxprice: 30, approvePermit2: true, fooBar: 1 }), []);
+    assert.deepEqual(warned, ["Warning: The sapper section of the Hardhat config has keys hardhat-sapper does not read, and ignores: failon (did you mean failOn?), maxprice (did you mean maxPrice?), fooBar."]);
+  });
+
   it("resolves defaults, and keeps the deployment only when it lists contracts", async () => {
     const plain = resolveSapper(undefined, resolver({}));
     assert.deepEqual(plain, { failOn: "high", maxPrice: "25", approvePermit2: false, timeoutMinutes: 30, apiUrl: "https://api.sapperagents.com" });

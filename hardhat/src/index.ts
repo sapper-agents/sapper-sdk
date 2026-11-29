@@ -41,7 +41,7 @@ const plugin: HardhatPlugin = definePlugin({
       })
       .addOption({
         name: "lane",
-        description: "The lane a payer key pays on: base, elysium, sapr or home (default: the first one offered, other than sapr)",
+        description: "The lane a payer key pays on: elysium or sapr, which Sapper offers today, or base or home when it offers them (default: the first one offered, other than sapr)",
         type: ArgumentType.STRING_WITHOUT_DEFAULT,
         defaultValue: undefined,
       })
@@ -53,7 +53,7 @@ const plugin: HardhatPlugin = definePlugin({
       })
       .addFlag({
         name: "approvePermit2",
-        description: "Send the one Permit2 approval a lane on Elysium needs, then pay",
+        description: "Send the one Permit2 approval a lane on Elysium needs, then pay. Also accepted as --approve-permit2",
       })
       .addOption({
         name: "apiUrl",

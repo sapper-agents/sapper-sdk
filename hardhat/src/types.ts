@@ -39,7 +39,7 @@ export type SapperFailOn = "critical" | "high" | "medium" | "low" | "never";
 /** How a run is paid: a CI token's monthly budget, an x402 payment from the payer key, or scan time. */
 export type SapperPayWith = "budget" | "x402" | "scan-time";
 
-/** The x402 lane a payer key pays on: USDC on Base, USDC on Elysium, $SAPR on Elysium, or the home chain's own lane. */
+/** The x402 lane a payer key pays on: USDC or $SAPR on Elysium, which Sapper offers today, or USDC on Base or the home chain's own lane when it offers them. */
 export type SapperLane = "base" | "elysium" | "sapr" | "home";
 
 /** The `sapper` section of hardhat.config. The deployment fields match the GitHub Action's sapper.json. */
