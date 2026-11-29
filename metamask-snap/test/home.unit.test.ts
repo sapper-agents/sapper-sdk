@@ -187,6 +187,8 @@ describe('what the generator writes', () => {
     expect(readme).toContain('`SapperScope.entry(target, 99901)`');
     expect(readme).toContain('USDC available for new findings');
     expect(readme).not.toMatch(/Robinhood|USDG|4663|\{\{/u);
+    // npm shows this README; the note on editing the template is in MAINTAINERS.md.
+    expect(readme).not.toContain('<!--');
   });
 
   it('builds for Robinhood Chain from 4663.json', () => {

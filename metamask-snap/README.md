@@ -113,5 +113,3 @@ From a clone of [sapper-sdk](https://github.com/sapper-agents/sapper-sdk), after
 `npm run inspect -- <address> [rpc-url]` prints the panel this build shows for a contract on Elysium, read live
 through the chain's public RPC, or through the RPC you give. It needs [Bun](https://bun.sh), and not the submodule.
 An RPC that serves another chain is refused with the chain it serves.
-
-<!-- Generated from scripts/readme.template.md by scripts/sync-deployment.mjs. Edit the template. -->
