@@ -250,6 +250,8 @@ jobs:
           npm i --no-audit --no-fund "$RUNNER_TEMP"/packs/sapper-agents-mcp-*.tgz
           npx sapper-mcp --version
           npx sapper-mcp --help
+          # The form the README gives a client for a packed tarball.
+          (cd "$RUNNER_TEMP" && npx -y --package "$(ls "$RUNNER_TEMP"/packs/sapper-agents-mcp-*.tgz)" sapper-mcp --version)
       - name: the operator kit starts from its tarball on Bun, prints its version without Bun, and says what else needs Bun
         run: |
           mkdir "$RUNNER_TEMP/operator" && cd "$RUNNER_TEMP/operator" && npm init -y > /dev/null
