@@ -64,7 +64,7 @@ if (result.found) {
 
 The wallet proves it controls the contract by signing a one-time challenge from Sapper, and the client signs a challenge only for the contract you scan. Without a signer, `scan` throws `SapperError("no_signer")` before any request. One-off scans cover contracts on the chain Sapper settles on, Elysium; a `chainId` for any other chain throws `SapperError("unsupported_chain")`.
 
-The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. Sapper offers two lanes today, both on Elysium: USDC, and $SAPR at a discount. $SAPR pays only when you name it.
+The payment goes on the first lane in Sapper's offer your wallet can sign, or the one you name with `lane`. Sapper offers two lanes today, both on Elysium: USDC, and $SAPR at a discount. $SAPR pays only when you name it, for exactly the amount Sapper's quote names, and `maxPrice` is checked against that quote's dollar value.
 
 | `lane` | Pays |
 | --- | --- |
@@ -79,7 +79,7 @@ A Permit2 lane needs an approval of Permit2 for exactly the payment's amount of 
 
 Before any request, `scan` refuses an argument it does not take: an address whose mixed case fails its EIP-55 checksum, an unknown `lane` or `pay`, or rules outside what a scan takes. Before signing anything, it refuses a contract Sapper already watches (every change to it is scanned already) and any lane that costs more than `maxPrice` ($25 unless you set it, compared in dollars whatever the asset). A wallet that does not control the contract is refused before payment settles.
 
-On $SAPR the cap is checked against the dollar value of Sapper's quote, and the payment is for exactly the amount that quote names. A signed payment is valid for 15 minutes at most. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
+A signed payment is valid for 15 minutes at most. Payments need a key-held account (EOA); a smart-account signature is caught before it is sent.
 
 The report is sealed to a key derived from your wallet's signature, the same key the Sapper console and `@sapper-agents/mcp` use. Only that wallet opens it. `scanResult` returns found or not found and the severity; finding details never appear outside the sealed report.
 
