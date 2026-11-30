@@ -4,11 +4,12 @@ This repository mirrors `integrations/` in Sapper's private monorepo, one folder
 packages call lives in the monorepo, and the monorepo's own tests run the agent clients, the Hardhat plugin and the
 operator kit against it end to end.
 
-Last synced from monorepo commit `a092cbedc4a13ddfdff8726decb09cdaddfa164f`. The `contracts` submodule is
+Last synced from monorepo commit `a092cbedc4a13ddfdff8726decb09cdaddfa164f`, and `metamask-snap/` on its own from
+`7df1e2d0542314c57f3e753c4cba05cee23b1fba` for its 0.2.0. The `contracts` submodule is
 [sapper-contracts](https://github.com/sapper-agents/sapper-contracts) at `e600595`: the code of its `v2.0.0` tag, the
 release deployed on Elysium, with the record of that deployment (`deployments/99901*.json`) beside the record of v1.0.0
-on Robinhood Chain (`deployments/4663.json`). These contracts are newer than that monorepo commit's, so the next sync
-takes a monorepo commit whose `contracts/` matches them.
+on Robinhood Chain (`deployments/4663.json`). These contracts are newer than `a092cbe`'s and match `7df1e2d`'s, so the
+next sync takes `7df1e2d` or a later commit whose `contracts/` matches them.
 
 ## What maps where
 
@@ -47,8 +48,9 @@ The code is the same. These are the only changes, and a sync has to keep them.
   with keys 8 and 9.
 - **Comments that named private paths** say the same thing without them: both copies of `pay.ts` (byte for byte the
   sapper-action file, which CI checks), `agents/test-vectors.json`, `agents/typescript/client/test/fake-api.ts`,
-  `agents/python/sapper-agents/tests/fake_api.py` and the error message in `agents/typescript/examples/demo.mjs`.
-- **Snap screenshot tooling** writes to `metamask-snap/screenshots/` (ignored) instead of the monorepo's docs folder.
+  `agents/python/sapper-agents/tests/fake_api.py`, the error message in `agents/typescript/examples/demo.mjs` and the
+  opening comment of `metamask-snap/src/hyperliquid.ts`, which names the fixture script's `SOURCES`.
+- **Snap screenshot tooling** writes to `metamask-snap/screenshots/` (ignored) instead of the monorepo's docs folders.
 - **Metadata.** `repository`, `homepage` and `bugs` in each `package.json`; `[project.urls]` in each `pyproject.toml`;
   `snap.manifest.json` carries the repository and the shasum `mm-snap build` writes for it.
 - **READMEs.** Each npm package's README also shows how to build it from a clone, and the Python READMEs say the
