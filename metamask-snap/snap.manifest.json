@@ -1,6 +1,6 @@
 {
-  "version": "0.1.1",
-  "description": "Shows whether an Elysium contract you are about to use is watched by Sapper, and what its bounty pot holds.",
+  "version": "0.2.0",
+  "description": "Shows whether an Elysium contract you are about to use is watched by Sapper and what its bounty pot holds, and explains Hyperliquid signature requests and CoreWriter actions in plain words.",
   "proposedName": "Sapper",
   "repository": {
     "type": "git",
@@ -8,7 +8,7 @@
     "directory": "metamask-snap"
   },
   "source": {
-    "shasum": "aifZltDPN/EMOs8OoIqxhXOX5JZPTLIRkTLri2WRQGk=",
+    "shasum": "/pQxQfmOKQKXQIZvnPnKf2po9lPQwsKGaViF8Mo3QNs=",
     "location": {
       "npm": {
         "filePath": "dist/bundle.js",
@@ -20,6 +20,7 @@
   },
   "initialPermissions": {
     "endowment:transaction-insight": {},
+    "endowment:signature-insight": {},
     "endowment:ethereum-provider": {}
   },
   "platformVersion": "12.1.0",

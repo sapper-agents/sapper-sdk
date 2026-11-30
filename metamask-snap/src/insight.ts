@@ -5,6 +5,7 @@ import {
   scanLogs,
   SELECTOR,
   SLOT,
+  switchTo,
   TOPIC,
   word,
   words,
@@ -18,8 +19,8 @@ export const HOME_CHAIN = `eip155:${HOME.chainId}`;
 const STATUS_BATCH = 20;
 const { SapperScope, SapperBountyPot, SapperSettlementGate } = DEPLOYMENT.contracts;
 
-// SapperSettlementGate.Status: a finding that passed Checker replay and has not been rejected.
-const CONFIRMED = new Set([2, 3, 4, 5]);
+// SapperSettlementGate.Status.Settled. A claim only counts once it is paid: nothing the panel shows moves
+// while a finding is claimed, confirmed, in review, disputed or expiring.
 const SETTLED = 5;
 
 // Every contract a deployment record can name. The record decides which of them this build knows.
@@ -43,7 +44,9 @@ const OWN: Record<string, string> = Object.fromEntries(
 
 export type Table = { critical: bigint; high: bigint; medium: bigint; low: bigint };
 
-export type Pot = { unlocked: bigint; locked: bigint; table: Table };
+// One figure: unlocked plus locked. A claim moves its price from one to the other before any fix
+// exists, so showing the split would tell every wallet user that a finding is open.
+export type Pot = { total: bigint; table: Table };
 
 export type Upgrade =
   | { kind: 'changed'; block: number; at: number | null }
@@ -64,7 +67,7 @@ export type Insight =
       since: number;
       pot: Pot;
       paused: boolean;
-      findings: { confirmed: number; settled: number } | null;
+      paid: number | null;
       upgrade: Upgrade | null;
     };
 
@@ -81,7 +84,7 @@ export async function inspect(
 
   const r = reader(provider);
   try {
-    if (!(await useHomeChain(r))) return { kind: 'unreachable' };
+    if (!(await switchTo(r, HOME.chainIdHex))) return { kind: 'unreachable' };
     const [code, entry, head] = await Promise.all([
       r.code(target),
       r.call(SapperScope, SELECTOR.entry + word(target) + word(HOME.chainId)),
@@ -108,8 +111,8 @@ export async function inspect(
       gatesOf(r, latest),
       upgradeOf(r, target, latest),
     ]);
-    const [findings, paused] = await Promise.all([
-      gates.complete ? findingsOf(r, gates.all, target, latest) : null,
+    const [paid, paused] = await Promise.all([
+      gates.complete ? paidOf(r, gates.all, target, latest) : null,
       r.call(gates.current, SELECTOR.claimsPaused).then((v) => BigInt(v) !== 0n),
     ]);
     return {
@@ -119,19 +122,12 @@ export async function inspect(
       since: Number(BigInt(`0x${optedInAt}`)),
       pot,
       paused,
-      findings,
+      paid,
       upgrade,
     };
   } catch {
     return { kind: 'unreachable' };
   }
-}
-
-// A Snap's provider keeps its own network, separate from the dapp's. Switching it needs no prompt.
-async function useHomeChain(r: Reader) {
-  if ((await r.rpc<string>('eth_chainId')) === HOME.chainIdHex) return true;
-  await r.rpc('wallet_switchEthereumChain', [{ chainId: HOME.chainIdHex }]);
-  return (await r.rpc<string>('eth_chainId')) === HOME.chainIdHex;
 }
 
 async function potOf(r: Reader, client: Hex): Promise<Pot> {
@@ -143,8 +139,7 @@ async function potOf(r: Reader, client: Hex): Promise<Pot> {
   ]);
   const [critical, high, medium, low] = words(table).map((w) => BigInt(`0x${w}`));
   return {
-    unlocked: BigInt(unlocked),
-    locked: BigInt(locked),
+    total: BigInt(unlocked) + BigInt(locked),
     table: { critical: critical ?? 0n, high: high ?? 0n, medium: medium ?? 0n, low: low ?? 0n },
   };
 }
@@ -165,7 +160,7 @@ export async function gatesOf(r: Reader, latest: number) {
   return { current, all: all.filter((a) => BigInt(a) !== 0n), complete };
 }
 
-async function findingsOf(r: Reader, gates: Hex[], target: string, latest: number) {
+async function paidOf(r: Reader, gates: Hex[], target: string, latest: number) {
   const claimed: { gate: Hex; id: Hex }[] = [];
   for (const gate of gates) {
     const logs = await scanLogs(
@@ -194,10 +189,7 @@ async function findingsOf(r: Reader, gates: Hex[], target: string, latest: numbe
   } catch {
     return null;
   }
-  return {
-    confirmed: statuses.filter((s) => CONFIRMED.has(s)).length,
-    settled: statuses.filter((s) => s === SETTLED).length,
-  };
+  return statuses.filter((s) => s === SETTLED).length;
 }
 
 async function upgradeOf(r: Reader, target: string, latest: number): Promise<Upgrade | null> {

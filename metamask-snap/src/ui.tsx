@@ -90,8 +90,8 @@ export function render(insight: Insight) {
               <Text>Sapper isn't taking new findings for this pot right now. The owner can still withdraw its balance.</Text>
             </Banner>
           ) : null}
-          {insight.pot.unlocked === 0n ? (
-            <Banner title="No funds available in the pot" severity="warning">
+          {insight.pot.total === 0n ? (
+            <Banner title="The pot is empty" severity="warning">
               <Text>{`Sapper holds new scans of this contract until its owner adds ${ASSET}.`}</Text>
             </Banner>
           ) : null}
@@ -105,18 +105,13 @@ export function render(insight: Insight) {
           </Section>
           {pot(insight.pot)}
           <Section>
-            {insight.findings ? (
-              <Box>
-                <Row label="Confirmed findings">
-                  <Text>{count(insight.findings.confirmed)}</Text>
-                </Row>
-                <Row label="Bounties paid">
-                  <Text>{count(insight.findings.settled)}</Text>
-                </Row>
-              </Box>
-            ) : (
-              <Row label="Findings" tooltip="This network connection did not return the finding history.">
+            {insight.paid === null ? (
+              <Row label="Bounties paid" tooltip="This network connection did not return the finding history.">
                 <Text>Unavailable</Text>
+              </Row>
+            ) : (
+              <Row label="Bounties paid">
+                <Text>{count(insight.paid)}</Text>
               </Row>
             )}
             {insight.upgrade ? implementation(insight.upgrade, insight.now) : null}
@@ -130,17 +125,14 @@ export function render(insight: Insight) {
   }
 }
 
-function pot({ unlocked, locked, table }: Pot) {
+function pot({ total, table }: Pot) {
   const price = (amount: bigint) => <Text>{amount === 0n ? 'No bounty' : money(amount)}</Text>;
   return (
     <Box>
       <Section>
         <Heading size="sm">Bounty pot</Heading>
-        <Row label="Available" tooltip={`Unlocked ${ASSET}. One pot covers every contract this owner opted in.`}>
-          <Text>{money(unlocked)}</Text>
-        </Row>
-        <Row label="Held for open findings">
-          <Text>{money(locked)}</Text>
+        <Row label="Total" tooltip={`${ASSET} the owner has put in the pot and not yet paid out or withdrawn. One pot covers every contract this owner opted in.`}>
+          <Text>{money(total)}</Text>
         </Row>
       </Section>
       <Section>
@@ -150,7 +142,7 @@ function pot({ unlocked, locked, table }: Pot) {
         <Row label="Medium">{price(table.medium)}</Row>
         <Row label="Low">{price(table.low)}</Row>
         <Text color="muted" size="sm">
-          Paid at the finding's severity, up to the available balance.
+          Paid at the finding's severity, up to what the pot holds.
         </Text>
       </Section>
     </Box>

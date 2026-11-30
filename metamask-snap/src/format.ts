@@ -27,4 +27,26 @@ export function ago(now: number, then: number) {
   return `${whole} ${unit}${whole === 1 ? '' : 's'} ago`;
 }
 
-export const count = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+export const count = (n: number | bigint) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+
+// A decimal string as written in a request, e.g. "1250.5", with its whole part grouped. Never rounded.
+export function grouped(decimal: string) {
+  const [whole = '', fraction] = decimal.split('.');
+  const w = whole.replace(/^0+(?=\d)/u, '').replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+  return fraction === undefined ? w : `${w}.${fraction}`;
+}
+
+// An integer in a token's smallest unit, shown in whole tokens with every significant digit.
+export function exact(value: bigint, decimals: number) {
+  const unit = 10n ** BigInt(decimals);
+  const fraction = (value % unit).toString().padStart(decimals, '0').replace(/0+$/u, '');
+  return `${count(value / unit)}${fraction ? `.${fraction}` : ''}`;
+}
+
+export function moment(ms: number) {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return null;
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${day(ms / 1000)}, ${hh}:${mm} UTC`;
+}

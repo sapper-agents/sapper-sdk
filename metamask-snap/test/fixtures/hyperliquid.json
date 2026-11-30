@@ -1,0 +1,1848 @@
+{
+  "sdk": {
+    "repository": "https://github.com/hyperliquid-dex/hyperliquid-python-sdk",
+    "commit": "4e436273ab1bec32ca9cd78918f203daaf4fc0a5"
+  },
+  "now": 1795996800000,
+  "fixtures": [
+    {
+      "name": "approveAgent unnamed",
+      "source": "Exchange.approve_agent",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ApproveAgent": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "agentAddress",
+              "type": "address"
+            },
+            {
+              "name": "agentName",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ApproveAgent",
+        "message": {
+          "type": "approveAgent",
+          "agentAddress": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "agentName": "",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x39616c0f2431c713d5893adc11f960b62596e46e5190a2c4c8080ebf2d951e8406862a35ba6de2f93e687ab044f3c7a9cadac4e415d3c2ff7f4d207e5661910f1b"
+    },
+    {
+      "name": "approveAgent named",
+      "source": "Exchange.approve_agent",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ApproveAgent": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "agentAddress",
+              "type": "address"
+            },
+            {
+              "name": "agentName",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ApproveAgent",
+        "message": {
+          "type": "approveAgent",
+          "agentAddress": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "agentName": "market maker",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Testnet"
+        }
+      },
+      "signature": "0x1fb41903d07fefd83b3a4349e579d8ce8a24ad42934039ee2f22020b8f13540022e82919bb9e3d8b7164342dfe1869f3fa3bc0df7bdfead0bc76d2d22ce560511b"
+    },
+    {
+      "name": "approveAgent named with expiry",
+      "source": "Exchange.approve_agent",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ApproveAgent": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "agentAddress",
+              "type": "address"
+            },
+            {
+              "name": "agentName",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ApproveAgent",
+        "message": {
+          "type": "approveAgent",
+          "agentAddress": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "agentName": "sapper bot valid_until 1803772800000",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xc8bb768a7e0fb11f66a5d866f533c546e7f02dfff7f8b99dd4ea6720213266b447b249eeab05e8e81d870d1165ac59b682adf83443de0fff61c4ccde739eeb2e1b"
+    },
+    {
+      "name": "approveAgent unnamed with expiry",
+      "source": "Exchange.approve_agent",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ApproveAgent": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "agentAddress",
+              "type": "address"
+            },
+            {
+              "name": "agentName",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ApproveAgent",
+        "message": {
+          "type": "approveAgent",
+          "agentAddress": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "agentName": " valid_until 1798588800000",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xfa035ccb0164a7ea2b2299d83e4212e882709c210df9903ae7815a1033378b15385f214a6c6db4e306c0f3e32820584d3b8dbda2f45395352bb33dd8cbf557061b"
+    },
+    {
+      "name": "approveBuilderFee",
+      "source": "Exchange.approve_builder_fee",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ApproveBuilderFee": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "maxFeeRate",
+              "type": "string"
+            },
+            {
+              "name": "builder",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ApproveBuilderFee",
+        "message": {
+          "maxFeeRate": "0.1%",
+          "builder": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+          "nonce": 1795996800000,
+          "type": "approveBuilderFee",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xc6c887b13d7787015da81bae9d0d713b44b7486664a104e6f88169a408c3ac286800bd73db39cda24c7b7f0214f61ea0cfaeee29146f7f75c9fd75cda9671fca1b"
+    },
+    {
+      "name": "usdSend",
+      "source": "Exchange.usd_transfer",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:UsdSend": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "time",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:UsdSend",
+        "message": {
+          "destination": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "amount": "1250.5",
+          "time": 1795996800000,
+          "type": "usdSend",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x7f3ec97c5f7a77fe9d3864b25c1ec2910657b82c100dd4c715edbedef934b17049682ae258b405efc918e6789bef12cf4f648957ad6d6c78725c5d9c0711841c1b"
+    },
+    {
+      "name": "spotSend",
+      "source": "Exchange.spot_transfer",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:SpotSend": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "token",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "time",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:SpotSend",
+        "message": {
+          "destination": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "amount": "0.1",
+          "token": "PURR:0xc1fb593aeffbeb02f85e0308e9956a90",
+          "time": 1795996800000,
+          "type": "spotSend",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x1070eb7773386f29712ff605ae1820daaf1c8f0b4d52548e6dde57dd8da0b2c103adbdc2e4111f7ffe1b3570660f8dce114ea7139fdd3309723d20843a365a761b"
+    },
+    {
+      "name": "withdraw",
+      "source": "Exchange.withdraw_from_bridge",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:Withdraw": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "time",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:Withdraw",
+        "message": {
+          "destination": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "amount": "100.0",
+          "time": 1795996800000,
+          "type": "withdraw3",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xcb052a90a6182745515168fd89626e2b786f9af7fc155b214bb7d0cbdad703cb659d3d2b6e1d2fcc5eb90f64ea7f0034653442c7aade7a7bfcf5d378d61a6ad11c"
+    },
+    {
+      "name": "usdClassTransfer to perps",
+      "source": "Exchange.usd_class_transfer",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:UsdClassTransfer": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "toPerp",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:UsdClassTransfer",
+        "message": {
+          "type": "usdClassTransfer",
+          "amount": "25.0",
+          "toPerp": true,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x12c10a2004a9d38e3d345e3c5829677d5972dcabe06e42cca50057f563f70abf4db774252755e233f2544140a36c360627509fdfb4d24713677c5c59e19d1b371b"
+    },
+    {
+      "name": "usdClassTransfer to spot from a sub-account",
+      "source": "Exchange.usd_class_transfer",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:UsdClassTransfer": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "toPerp",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:UsdClassTransfer",
+        "message": {
+          "type": "usdClassTransfer",
+          "amount": "7.25 subaccount:0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+          "toPerp": false,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x704533200d6722711af89229e70558241fb93c1eadbb6e13fee138dfc1227af82699316711c70c13514ad7d5328e675aa69906d88dbfb739220960b1fd221a1c1b"
+    },
+    {
+      "name": "sendAsset perps to spot",
+      "source": "Exchange.send_asset",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:SendAsset": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "sourceDex",
+              "type": "string"
+            },
+            {
+              "name": "destinationDex",
+              "type": "string"
+            },
+            {
+              "name": "token",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "fromSubAccount",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:SendAsset",
+        "message": {
+          "type": "sendAsset",
+          "destination": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "sourceDex": "",
+          "destinationDex": "spot",
+          "token": "USDC",
+          "amount": "10.0",
+          "fromSubAccount": "",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xf67cd3055807fc6544d0b64920ef6b953f82eb584f6b05fe0e0617f6803dc1b411fc57f5fae3e979cc9d971338800be450920d6f2be15bd89a6a3d06c900168b1c"
+    },
+    {
+      "name": "sendAsset from a sub-account to a named dex",
+      "source": "Exchange.send_asset",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:SendAsset": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "sourceDex",
+              "type": "string"
+            },
+            {
+              "name": "destinationDex",
+              "type": "string"
+            },
+            {
+              "name": "token",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "fromSubAccount",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:SendAsset",
+        "message": {
+          "type": "sendAsset",
+          "destination": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "sourceDex": "spot",
+          "destinationDex": "xyz",
+          "token": "USDC",
+          "amount": "3.0",
+          "fromSubAccount": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x21c6b9478d0cc1480358c80338954c86f9e2be72481af74d437f56924dcca5371e790856a2fe6ce2508784641cf3f19f576740287d8b6b7da3a17a0b37c494531c"
+    },
+    {
+      "name": "userDexAbstraction",
+      "source": "Exchange.user_dex_abstraction",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:UserDexAbstraction": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "user",
+              "type": "address"
+            },
+            {
+              "name": "enabled",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:UserDexAbstraction",
+        "message": {
+          "type": "userDexAbstraction",
+          "user": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "enabled": true,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x6d8277ed1d6df95c933124d1c20c098eb47335432a5f466b8e60b810b8181ab13645d459b92daf5565f5a9d6b810f95caa404b4d4451d8af428abd5dc39e00d01c"
+    },
+    {
+      "name": "userSetAbstraction",
+      "source": "Exchange.user_set_abstraction",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:UserSetAbstraction": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "user",
+              "type": "address"
+            },
+            {
+              "name": "abstraction",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:UserSetAbstraction",
+        "message": {
+          "type": "userSetAbstraction",
+          "user": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "abstraction": "portfolioMargin",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x67519e2f002c74e911be8b0bc220922914d6b5278c12c083e09aa586e93c1bd4655e65b82f6af0e8b17d01b81df4a2da5dafabafc9999d3da52f1575bee3f6ab1c"
+    },
+    {
+      "name": "tokenDelegate",
+      "source": "Exchange.token_delegate",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:TokenDelegate": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "validator",
+              "type": "address"
+            },
+            {
+              "name": "wei",
+              "type": "uint64"
+            },
+            {
+              "name": "isUndelegate",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:TokenDelegate",
+        "message": {
+          "validator": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "wei": 250000000,
+          "isUndelegate": false,
+          "nonce": 1795996800000,
+          "type": "tokenDelegate",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x2a58ea72455cf9b5c5663322226f1caf9b24cf2d469989d39a70f6ab15617c640b1e7b6b46ff977a74fa860a256b65dae42a2b1bd345c95a78983c8f3205c9fb1b"
+    },
+    {
+      "name": "tokenDelegate undelegate",
+      "source": "Exchange.token_delegate",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:TokenDelegate": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "validator",
+              "type": "address"
+            },
+            {
+              "name": "wei",
+              "type": "uint64"
+            },
+            {
+              "name": "isUndelegate",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:TokenDelegate",
+        "message": {
+          "validator": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "wei": 100000000,
+          "isUndelegate": true,
+          "nonce": 1795996800000,
+          "type": "tokenDelegate",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x39b7b890eed78af2d121b47df64d309fef8715996fdcaec938f0a3c4852a256b5ae5ea90da614869953a7286af576196ed3d1643de38c03503140e8f1e0066e31b"
+    },
+    {
+      "name": "convertToMultiSigUser",
+      "source": "Exchange.convert_to_multi_sig_user",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ConvertToMultiSigUser": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "signers",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ConvertToMultiSigUser",
+        "message": {
+          "type": "convertToMultiSigUser",
+          "signers": "{\"authorizedUsers\": [\"0x14dc79964da2c08b23698b3d3cc7ca32193d9955\", \"0x976ea74026e726554db657fa54763abd0c3a0aa9\", \"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\"], \"threshold\": 2}",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xd2dedc4856eb614eb41f4af45e60fb47de74547b08f6cf647e8aa189fa6caaad0e1cc793b5dfb2eafa9123cd25c65fda21ad060e462c3e6f65382163174164f31c"
+    },
+    {
+      "name": "multiSig",
+      "source": "Exchange.multi_sig",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:SendMultiSig": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "multiSigActionHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:SendMultiSig",
+        "message": {
+          "multiSigActionHash": "0x2ce4e3092b9187c11eb7b005d087a1825264ddd4d3e5f61b870cd745b073bb64",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xe0df935d4f4434151831bc83ba957ea7b267abd2b4c98d664c811f694fba88cc271b2317fbb2c7f22189c4c328944e6d7c19e44c2664a7ea2ee935b6ca1d05f61b"
+    },
+    {
+      "name": "sendAsset signed for a multi-sig account",
+      "source": "signing.sign_multi_sig_user_signed_action_payload",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:SendAsset": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "payloadMultiSigUser",
+              "type": "address"
+            },
+            {
+              "name": "outerSigner",
+              "type": "address"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "sourceDex",
+              "type": "string"
+            },
+            {
+              "name": "destinationDex",
+              "type": "string"
+            },
+            {
+              "name": "token",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "fromSubAccount",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:SendAsset",
+        "message": {
+          "type": "sendAsset",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet",
+          "destination": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "sourceDex": "",
+          "destinationDex": "",
+          "token": "USDC",
+          "amount": "100.0",
+          "fromSubAccount": "",
+          "nonce": 1795996800000,
+          "payloadMultiSigUser": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+          "outerSigner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+        }
+      },
+      "signature": "0xff92adcefd64100449add919ce05c69f0945c7022abafca7156a831d1bc42efa51f4d5b45bae4c44c2999ba85e19814ffe9f1a916db2c6378160f53469eec3d71c"
+    },
+    {
+      "name": "convertToMultiSigUser back to a normal account",
+      "source": "signing.sign_multi_sig_user_signed_action_payload",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ConvertToMultiSigUser": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "payloadMultiSigUser",
+              "type": "address"
+            },
+            {
+              "name": "outerSigner",
+              "type": "address"
+            },
+            {
+              "name": "signers",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ConvertToMultiSigUser",
+        "message": {
+          "type": "convertToMultiSigUser",
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet",
+          "signers": "null",
+          "nonce": 1795996800000,
+          "payloadMultiSigUser": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+          "outerSigner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+        }
+      },
+      "signature": "0x83bbc314cba5de7e3865c3051df2c1e318fbf90bd81e2ee002e5c9df61ffb4d57553168ac75e3a7ea653f1086dc706423696f45721e3f1a01c6300b56e1282451c"
+    },
+    {
+      "name": "order",
+      "source": "signing.sign_l1_action",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "chainId": 1337,
+          "name": "Exchange",
+          "verifyingContract": "0x0000000000000000000000000000000000000000",
+          "version": "1"
+        },
+        "types": {
+          "Agent": [
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "connectionId",
+              "type": "bytes32"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "Agent",
+        "message": {
+          "source": "a",
+          "connectionId": "0xf41f6f98610d7baf1d2fed60c3e417f8ad3ab4fd558210c719250444efab6e00"
+        }
+      },
+      "signature": "0x05f09c0b0a08d433e5bc5884a10a095c80c067923abe52968e5340824ae674866093d5d01bf497df96820e29ad06c7579ce71a95945ae3b7caf92c25749966f41b"
+    },
+    {
+      "name": "cancel on testnet",
+      "source": "signing.sign_l1_action",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "chainId": 1337,
+          "name": "Exchange",
+          "verifyingContract": "0x0000000000000000000000000000000000000000",
+          "version": "1"
+        },
+        "types": {
+          "Agent": [
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "connectionId",
+              "type": "bytes32"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "Agent",
+        "message": {
+          "source": "b",
+          "connectionId": "0x815bbccc0fdbb83fd63a3ebb63b4ebd7a44010aa0ac907d59fdcc6aaefb3e1d5"
+        }
+      },
+      "signature": "0x64e347bcb3fc7c473e72821989dd50eb6c321eef4d841d15f897f22c8730590261c946c5cea76448b3e849248082b8682afea340189bb02a5dea63324191b1fa1b"
+    },
+    {
+      "name": "cDeposit",
+      "source": "app.hyperliquid.xyz/assets/StakeTokensModal-BcPNWF9I.js",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:CDeposit": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "wei",
+              "type": "uint64"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:CDeposit",
+        "message": {
+          "type": "cDeposit",
+          "wei": 1500000000,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xe230af02056896b8d6d70f1454bf97905d760da13e7e281b5ce4b707be7b08813235d1725b08164d545b80efbfeae7f86db52bcb7a03b9eb00c93fc8a340903c1c"
+    },
+    {
+      "name": "cWithdraw",
+      "source": "app.hyperliquid.xyz/assets/StakeTokensModal-BcPNWF9I.js",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:CWithdraw": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "wei",
+              "type": "uint64"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:CWithdraw",
+        "message": {
+          "type": "cWithdraw",
+          "wei": 50000000,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x444c8c69c869d03c1ad32dad62f0cbfdf5110da2e139bd6e2f2fd55b387cc8e83f96a19c63d52042afaa2fa8156bc9296ab16e75cc3cbf93c0fee8c470fc178e1c"
+    },
+    {
+      "name": "sendToEvmWithData",
+      "source": "app.hyperliquid.xyz/assets/config-_mD74-kR.js",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:SendToEvmWithData": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "token",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "string"
+            },
+            {
+              "name": "sourceDex",
+              "type": "string"
+            },
+            {
+              "name": "destinationRecipient",
+              "type": "string"
+            },
+            {
+              "name": "addressEncoding",
+              "type": "string"
+            },
+            {
+              "name": "destinationChainId",
+              "type": "uint32"
+            },
+            {
+              "name": "gasLimit",
+              "type": "uint64"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:SendToEvmWithData",
+        "message": {
+          "type": "sendToEvmWithData",
+          "token": "USDC",
+          "amount": "40",
+          "sourceDex": "spot",
+          "destinationRecipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "addressEncoding": "hex",
+          "destinationChainId": 3,
+          "gasLimit": 200000,
+          "data": "0x",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xa0de9afa524a5bc1a06374ab8372fbd1e08711eacb3c1eca7fccd71bfd4be8cd5631be2df3fd6c18ad155b9c1335338b990fe3fd058f82b42336dce51a99818d1b"
+    },
+    {
+      "name": "linkStakingUser request",
+      "source": "app.hyperliquid.xyz/assets/config-_mD74-kR.js",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:LinkStakingUser": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "user",
+              "type": "address"
+            },
+            {
+              "name": "isFinalize",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:LinkStakingUser",
+        "message": {
+          "type": "linkStakingUser",
+          "user": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "isFinalize": false,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0xcd00c829a7759d7fefd81f2d5188ca12ce61c1913b3170379f3c36599016d0ce08cbd92c6d81fc4effb3b1aa5c4391073eac42d6486b466255e5d5b8a56fe4a91c"
+    },
+    {
+      "name": "linkStakingUser finalize",
+      "source": "app.hyperliquid.xyz/assets/config-_mD74-kR.js",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:LinkStakingUser": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "user",
+              "type": "address"
+            },
+            {
+              "name": "isFinalize",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:LinkStakingUser",
+        "message": {
+          "type": "linkStakingUser",
+          "user": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+          "isFinalize": true,
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x6238afa6cc6dcc99d3168fcad36cbacc528e76585a3852b70e07f575f0f50cec7bec5be04e7cd7cba44c1f92715c972d4bd27548332579b8cf8662a67bf3b25e1b"
+    },
+    {
+      "name": "stakingLinkDisableTradingUser",
+      "source": "hyperliquid-docs/trading/fees#staking-linking",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 421614,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:StakingLinkDisableTradingUser": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "tradingUser",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:StakingLinkDisableTradingUser",
+        "message": {
+          "type": "stakingLinkDisableTradingUser",
+          "tradingUser": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+          "nonce": 1795996800000,
+          "signatureChainId": "0x66eee",
+          "hyperliquidChain": "Mainnet"
+        }
+      },
+      "signature": "0x8fa246acc29dcd72fad8981d0034339c1cdd07c23602a068a0ed78a80dc6a0a7438d429135ff7670d0fa6d30b3bc45624eb5e16f795055cde8b214b11fd717b21b"
+    },
+    {
+      "name": "approveAgent as app.hyperliquid.xyz builds it",
+      "source": "signing.user_signed_payload with the fields of app.hyperliquid.xyz/assets/config-_mD74-kR.js",
+      "signer": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "typedData": {
+        "domain": {
+          "name": "HyperliquidSignTransaction",
+          "version": "1",
+          "chainId": 42161,
+          "verifyingContract": "0x0000000000000000000000000000000000000000"
+        },
+        "types": {
+          "HyperliquidTransaction:ApproveAgent": [
+            {
+              "name": "hyperliquidChain",
+              "type": "string"
+            },
+            {
+              "name": "agentAddress",
+              "type": "address"
+            },
+            {
+              "name": "agentName",
+              "type": "string"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            }
+          ],
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ]
+        },
+        "primaryType": "HyperliquidTransaction:ApproveAgent",
+        "message": {
+          "hyperliquidChain": "Mainnet",
+          "signatureChainId": "0xa4b1",
+          "agentAddress": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "agentName": " valid_until 1811548800000",
+          "nonce": 1795996800000,
+          "type": "approveAgent"
+        }
+      },
+      "signature": "0xa3a7312183275f8a4aabfde5d6366f90dc18da30cf756cd420b403413965e91b104d0620298ada02f90210115c0a167dd6882283705f8867d2b795214e92df171c"
+    }
+  ]
+}

@@ -66,6 +66,13 @@ export function reader(provider: Provider) {
 
 export type Reader = ReturnType<typeof reader>;
 
+// A Snap's provider keeps its own network, separate from the dapp's. Switching it needs no prompt.
+export async function switchTo(r: Reader, chainIdHex: string) {
+  if ((await r.rpc<string>('eth_chainId')) === chainIdHex) return true;
+  await r.rpc('wallet_switchEthereumChain', [{ chainId: chainIdHex }]);
+  return (await r.rpc<string>('eth_chainId')) === chainIdHex;
+}
+
 /**
  * Reads logs from `from` to `to` in windows the RPC accepts, starting at the widest the home chain's
  * public RPC answers. A refused window, too wide or holding more logs than the RPC returns, is split

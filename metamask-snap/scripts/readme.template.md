@@ -1,7 +1,8 @@
 # Sapper for MetaMask
 
 Before you confirm a transaction on {{network}}, this Snap shows whether the contract is watched by
-[Sapper](https://sapperagents.com) and what its owner's bounty pot holds.
+[Sapper](https://sapperagents.com) and what its owner's bounty pot holds. Before you sign a Hyperliquid request, it
+says in plain words what the signature lets someone do.
 
 It runs in the MetaMask browser extension, version 13.54 or later. A dapp installs it from npm: find MetaMask among
 the wallets the page announces ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), then request the Snap. The code
@@ -54,26 +55,28 @@ RPC URL `{{rpc}}`, currency symbol {{native}}. Without it, the panel says it cou
 
 - **Watched or not.** Whether the owner opted the contract in, since when, and which account did. A contract whose
   owner later opted out says so.
-- **The bounty pot.** {{asset}} available for new findings, {{asset}} held for open ones, and the bounty for each severity.
-  An empty pot is flagged: Sapper holds new scans until the owner adds funds. So is a pot whose settlement contract
-  has paused new findings.
-- **The record.** Confirmed findings and bounties paid. For an upgradeable contract, when its code last changed,
-  highlighted if that was in the past seven days.
+- **The bounty pot.** The {{asset}} in the owner's pot, as one figure, and the bounty for each severity. An empty pot
+  is flagged: Sapper holds new scans until the owner adds funds. So is a pot whose settlement contract has paused new
+  findings.
+- **The record.** Bounties paid. For an upgradeable contract, when its code last changed, highlighted if that was in
+  the past seven days.
 
 Watched means an owner opted the contract in and funds a pot that pays for confirmed bugs. It is not a safety
 rating or an audit.
 
-The Snap reads Sapper's contracts on {{network}}. On any other network the panel says so in one line and reads nothing.
+The Snap reads Sapper's contracts on {{network}}. On any other network the panel says so in one line and reads
+nothing, except for the Hyperliquid requests below.
 
 ## Permissions
 
 | Permission | Used for |
 | --- | --- |
-| `endowment:transaction-insight` | Reading the address of the transaction you are about to confirm. |
-| `endowment:ethereum-provider` | Read-only calls to {{network}} through your own MetaMask network connection. |
+| `endowment:transaction-insight` | Reading the transaction you are about to confirm. |
+| `endowment:signature-insight` | Reading the typed data of a signature request you are about to sign. |
+| `endowment:ethereum-provider` | Read-only calls through your own MetaMask network connection: to {{network}} for the pot, and to HyperEVM for a token's name. |
 
 The Snap has no network access and never asks for accounts or signatures. MetaMask gives each Snap its own network
-selection, so reading {{network}} does not switch yours.
+selection, so the Snap's reads do not switch yours.
 
 ## Where the figures come from
 
@@ -83,14 +86,40 @@ Sapper's deployment record:
 | Line | Read |
 | --- | --- |
 | Watched since, opted in by | `SapperScope.entry(target, {{chainId}})` |
-| Available, held | `SapperBountyPot.unlockedBalance(client)`, `lockedBalance(client)` |
+| Bounty pot | `SapperBountyPot.unlockedBalance(client)` plus `lockedBalance(client)`, shown as one total |
 | Bounty per finding | `SapperBountyPot.table(client)` |
-| Confirmed findings, bounties paid | `FindingClaimed` logs for the target on every settlement contract the pot has used (`SapperBountyPot.gate()` and its `GateSet` logs), then `status(findingId)` on each |
+| Bounties paid | `FindingClaimed` logs for the target on every settlement contract the pot has used (`SapperBountyPot.gate()` and its `GateSet` logs), then `status(findingId)` on each, counting settled findings |
 | New findings paused | `claimsPaused()` on the pot's current settlement contract |
 | Implementation | EIP-1967 slots, then the newest `Upgraded` or `BeaconUpgraded` log |
 
 Log queries are split to fit the RPC's limits. If the RPC refuses them, the panel still shows the pot and marks the
-finding record as unavailable. It never shows a partial count.
+bounties paid as unavailable. It never shows a partial count.
+
+## Hyperliquid
+
+Everything here is decoded on your device from the request itself. Statements about what an action allows are
+Hyperliquid's own, from its docs, and the panel says so.
+
+**Signature requests.** For typed data under Hyperliquid's signing domains, the panel names the action and its
+fields:
+
+| Request | What the panel shows |
+| --- | --- |
+| Approve an API wallet | The wallet's address, its name, the expiry the name carries, and what Hyperliquid's docs say an API wallet can and cannot sign |
+| Approve a builder fee | The builder and the maximum rate |
+| Send USDC, send a spot token, send asset, withdraw | Destination, amount, token, and the balances it moves between |
+| Spot and perps transfer, staking deposit and withdrawal, delegation | Amount, direction, validator |
+| Account mode, multi-sig conversion, multi-sig approval | The mode, the signers and threshold, the multi-sig account |
+| Staking account link and lock | The other account, with the docs' statement that a link is permanent |
+| Exchange actions (orders, cancels and others) | That the contents are a hash the Snap cannot read |
+
+A request that uses Hyperliquid's type names under any other domain is not treated as Hyperliquid's. A request with
+a missing or malformed field shows one line and nothing more.
+
+**CoreWriter transactions.** For a transaction on HyperEVM to Hyperliquid's CoreWriter contract
+(`0x3333333333333333333333333333333333333333`), the panel decodes the HyperCore action from its data per
+Hyperliquid's published encoding, such as a spot send to an address. Token names and decimals are read from
+HyperCore's token info precompile through your wallet. The panel never says what HyperCore will do with the action.
 
 ## Run a build of your own
 

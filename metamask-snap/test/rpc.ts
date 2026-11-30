@@ -66,9 +66,19 @@ export async function call(url: string, method: string, params: unknown) {
   return body.result;
 }
 
-// Sends a transaction from one of anvil's unlocked dev accounts; anvil mines it at once.
+// Sends a transaction from one of anvil's unlocked dev accounts and waits until it is mined. Anvil
+// answers with the hash before its automine has sealed the block, so the receipt is polled.
 export async function transact(url: string, from: string, to: string, data: string) {
-  await call(url, 'eth_sendTransaction', [{ from, to, data }]);
+  const hash = await call(url, 'eth_sendTransaction', [{ from, to, data }]);
+  for (let i = 0; i < 100; i++) {
+    const receipt = (await call(url, 'eth_getTransactionReceipt', [hash])) as { status: string } | null;
+    if (receipt) {
+      if (receipt.status !== '0x1') throw new Error(`transaction ${String(hash)} reverted`);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`transaction ${String(hash)} was not mined`);
 }
 
 type Element = { type: string; props: Record<string, unknown> };

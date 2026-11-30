@@ -1,8 +1,9 @@
 // Renders the UI trees saved by test/screens.snap.test.tsx into 1440x900 PNGs, in a light frame
-// laid out like a wallet confirmation. The frame is ours; the content is exactly what the Snap returned.
-// With a panel path, also writes the watched panel alone at 2x for the website.
+// laid out like a wallet confirmation, and copies each panel's text beside them. The frame is ours; the
+// content is exactly what the Snap returned. With a panel path, also writes the watched panel alone at
+// 2x for the website.
 // node scripts/screenshots.mjs <ui-dir> <out-dir> [panel.png]
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
@@ -10,12 +11,27 @@ const [uiDir = '/tmp/sapper-snap-ui', outDir = 'screenshots', panel] = process.a
 
 // `home` is the build's home chain, saved with each screen: its network name and settlement asset.
 const captions = (home) => ({
-  watched: ['See whether Sapper watches a contract before you sign.', `Pot balance, bounty prices and finding record, read on ${home.network} through MetaMask.`],
+  watched: ['See whether Sapper watches a contract before you sign.', `Pot balance, bounty prices and bounties paid, read on ${home.network} through MetaMask.`],
   'empty-pot': ['An empty pot is flagged.', `Sapper holds new scans of a contract until its owner adds ${home.asset}.`],
   'not-watched': ['Unwatched contracts say so.', 'Upgradeable contracts show when their code last changed.'],
   'opted-out': ['Opt-outs are on the record.', 'The panel shows when the owner opted in, and that they have since opted out.'],
   'other-network': ['Quiet on other networks.', `This Snap reads Sapper's contracts on ${home.network}. Elsewhere it reads nothing.`],
 });
+
+const HYPERLIQUID = {
+  'approve-agent': [
+    'See what an API wallet can do before you approve it.',
+    "MetaMask shows the address, its expiry and what Hyperliquid's docs say an API wallet can sign. Decoded on your device.",
+  ],
+  'approve-agent-named': ['Named wallets, with the one they replace.', 'A named approval shows its name, its expiry and which existing API wallet it removes.'],
+  'builder-fee': ['A builder fee, with its ceiling.', 'The builder and the most it can charge on your orders, read from the request.'],
+  'spot-send': ['Transfers show where funds go.', 'The destination, the amount and the token ID, before you sign.'],
+  'staking-link': ['Permanent links say so.', "Linking a staking account carries Hyperliquid's own statement of what the staking account can then move."],
+  'multi-sig': ['Multi-sig signers see the account they sign for.', 'The multi-sig account and the user who sends the action, beside the action itself.'],
+  'exchange-action': ['A hash is named as a hash.', 'Orders and cancels arrive as a hash. The panel says so in one line and guesses nothing.'],
+  'corewriter-spot-send': ['CoreWriter calls, decoded.', 'A HyperEVM transaction to CoreWriter shows the HyperCore action it requests, with the token named by HyperCore.'],
+  'corewriter-api-wallet': ['Contracts can add API wallets too.', 'An API wallet added through CoreWriter gets the same plain reading as one approved in the app.'],
+};
 
 const esc = (s) => String(s).replace(/[&<>"]/gu, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -53,7 +69,12 @@ function html(node) {
 
 const icon = readFileSync(new URL('../images/icon.svg', import.meta.url), 'utf8');
 
-const page = ({ to, network, content }, [title, line]) => `<!doctype html>
+const top = ({ kind, to, network, origin }) =>
+  kind === 'signature'
+    ? `<span class="net">${esc(network)}</span><h2>Signature request</h2><div class="to">Request from ${esc(origin)}</div>`
+    : `<span class="net">${esc(network)}</span><h2>Contract interaction</h2><div class="to">To ${short(to)}</div>`;
+
+const page = (ui, [title, line]) => `<!doctype html>
 <html><head><meta charset="utf-8"><style>
   * { box-sizing: border-box; margin: 0; }
   html, body { width: 1440px; height: 900px; }
@@ -105,16 +126,12 @@ const page = ({ to, network, content }, [title, line]) => `<!doctype html>
     <p>${esc(line)}</p>
   </div>
   <div class="wallet">
-    <div class="top">
-      <span class="net">${esc(network)}</span>
-      <h2>Contract interaction</h2>
-      <div class="to">To ${short(to)}</div>
-    </div>
+    <div class="top">${top(ui)}</div>
     <div class="insight">
-      <div class="who">${icon}<b>Sapper</b> · transaction insight</div>
-      ${html(content)}
+      <div class="who">${icon}<b>Sapper</b> · ${ui.kind === 'signature' ? 'signature' : 'transaction'} insight</div>
+      ${html(ui.content)}
     </div>
-    <div class="actions"><span>Cancel</span><span class="primary">Confirm</span></div>
+    <div class="actions"><span>Cancel</span><span class="primary">${ui.kind === 'signature' ? 'Sign' : 'Confirm'}</span></div>
   </div>
 </body></html>`;
 
@@ -125,8 +142,11 @@ try {
   for (const file of readdirSync(uiDir).filter((f) => f.endsWith('.json'))) {
     const name = file.replace(/\.json$/u, '');
     const ui = JSON.parse(readFileSync(join(uiDir, file), 'utf8'));
-    await tab.setContent(page(ui, captions(ui.home)[name] ?? [name, '']));
+    const caption = (ui.home ? captions(ui.home)[name] : HYPERLIQUID[name]) ?? [name, ''];
+    await tab.setContent(page(ui, caption));
     await tab.screenshot({ path: join(outDir, `insight-${name}.png`) });
+    const text = join(uiDir, `${name}.txt`);
+    if (existsSync(text)) copyFileSync(text, join(outDir, `insight-${name}.txt`));
     console.log(join(outDir, `insight-${name}.png`));
   }
   if (panel) {

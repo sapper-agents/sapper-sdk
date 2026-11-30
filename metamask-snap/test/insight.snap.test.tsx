@@ -1,11 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
 import { installSnap } from '@metamask/snaps-jest';
+import { decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256, parseAbiParameters, toHex, type Abi, type Hex } from 'viem';
 
 import { DEPLOYMENT } from '../src/deployment';
 import { SELECTOR, TOPIC } from '../src/chain';
 import { chainId, home, NAMES, otherHome } from './home';
 import { call, forwardTo, lines, links, transact } from './rpc';
-import { readStack, STATUS } from './stack';
+import { readStack, SEVERITY, STATUS } from './stack';
 
 const stack = readStack();
 const HOME_CHAIN = `eip155:${chainId}`;
@@ -18,7 +19,14 @@ async function insight(to: `0x${string}`, opts: Parameters<typeof forwardTo>[1] 
   snap.mockJsonRpc(rpc as Parameters<typeof snap.mockJsonRpc>[0]);
   const response = await snap.onTransaction({ chainId: on, to, from: stack.client, data: '0x', value: '0x0' });
   const ui = response.getInterface();
-  return { text: lines(ui.content), links: links(ui.content), calls: rpc.calls, requests: rpc.requests, logFilters: rpc.logFilters };
+  return {
+    content: ui.content,
+    text: lines(ui.content),
+    links: links(ui.content),
+    calls: rpc.calls,
+    requests: rpc.requests,
+    logFilters: rpc.logFilters,
+  };
 }
 
 describe('transaction insight', () => {
@@ -27,7 +35,7 @@ describe('transaction insight', () => {
     expect(BigInt((await call(stack.url, 'eth_chainId', [])) as string)).toBe(BigInt(chainId));
   });
 
-  it('shows a watched contract with its pot, price table and finding record', async () => {
+  it('shows a watched contract with its pot, price table and bounties paid', async () => {
     const { text } = await insight(stack.watched);
     expect(text).toEqual([
       'Watched by Sapper',
@@ -35,32 +43,30 @@ describe('transaction insight', () => {
       expect.stringMatching(/^Watched since: \d{1,2} [A-Z][a-z]{2} \d{4}$/u),
       `Opted in by: ${stack.client.toLowerCase()}`,
       'Bounty pot',
-      `Available: 18,500 ${asset}`,
-      `Held for open findings: 1,500 ${asset}`,
+      `Total: 20,000 ${asset}`,
       'Bounty per finding',
       `Critical: 10,000 ${asset}`,
       `High: 2,500 ${asset}`,
       `Medium: 500 ${asset}`,
       'Low: No bounty',
-      "Paid at the finding's severity, up to the available balance.",
-      'Confirmed findings: 5',
+      "Paid at the finding's severity, up to what the pot holds.",
       'Bounties paid: 2',
       'Implementation: Changed 2 hours ago [warning]',
       'Watched means Sapper monitors this contract and its owner funds bounties. It is not a safety rating or an audit. How Sapper works',
     ]);
   });
 
-  it('warns when a watched contract has nothing available in its pot', async () => {
+  it('warns when a watched contract has an empty pot', async () => {
     const { text } = await insight(stack.emptyPot);
     expect(text.slice(0, 4)).toEqual([
       'Watched by Sapper',
       expect.any(String),
-      '[warning] No funds available in the pot',
+      '[warning] The pot is empty',
       `Sapper holds new scans of this contract until its owner adds ${asset}.`,
     ]);
     expect(text).toContain(`Opted in by: ${stack.emptyClient.toLowerCase()}`);
-    expect(text).toContain(`Available: 0 ${asset}`);
-    expect(text).toContain('Confirmed findings: 0');
+    expect(text).toContain(`Total: 0 ${asset}`);
+    expect(text).toContain('Bounties paid: 0');
     expect(text.some((line) => line.startsWith('Implementation'))).toBe(false);
   });
 
@@ -142,24 +148,22 @@ describe('transaction insight', () => {
     ]);
   });
 
-  it('counts findings through an RPC that limits log ranges', async () => {
+  it('counts bounties paid through an RPC that limits log ranges', async () => {
     const { text, calls } = await insight(stack.watched, { maxLogSpan: 25 });
-    expect(text).toContain('Confirmed findings: 5');
     expect(text).toContain('Bounties paid: 2');
     expect(calls.filter((m) => m === 'eth_getLogs').length).toBeGreaterThan(2);
   });
 
   it('still shows the pot when the RPC refuses log queries', async () => {
     const { text } = await insight(stack.watched, { refuseLogs: true });
-    expect(text).toContain(`Available: 18,500 ${asset}`);
-    expect(text).toContain('Findings: Unavailable');
+    expect(text).toContain(`Total: 20,000 ${asset}`);
+    expect(text).toContain('Bounties paid: Unavailable');
     expect(text).toContain('Implementation: Change history unavailable');
   });
 
-  it('counts findings on every gate the pot has used, one event type per query', async () => {
+  it('counts bounties paid on every gate the pot has used, one event type per query', async () => {
     const { text, logFilters } = await insight(stack.watched);
     // First gate: settled, in review, rejected. Second: settled, in review. Third (current): in review.
-    expect(text).toContain('Confirmed findings: 5');
     expect(text).toContain('Bounties paid: 2');
     const claimedOn = new Set(
       logFilters.filter((f) => f.topics?.[0] === TOPIC.findingClaimed).map((f) => f.address?.toLowerCase()),
@@ -174,8 +178,8 @@ describe('transaction insight', () => {
   });
 
   it('leaves out a finding on the same address on another chain', async () => {
-    // The current gate holds two claims naming the watched address: one for this chain and one for the
-    // address as registered on another chain by another client.
+    // The current gate holds two claims naming the watched address: one for this chain and one, paid,
+    // for the address as registered on another chain by another client.
     const logs = (await call(stack.url, 'eth_getLogs', [
       {
         address: stack.currentGate,
@@ -187,17 +191,17 @@ describe('transaction insight', () => {
     const byNumber = (a: number, b: number) => a - b;
     expect(logs.map((log) => Number(BigInt(log.data.slice(0, 66)))).sort(byNumber)).toEqual([chainId, stack.remoteChainId].sort(byNumber));
     const remote = stack.findings.find((f) => f.label === 'remote')!;
-    expect(Number(BigInt((await call(stack.url, 'eth_call', [{ to: remote.gate, data: SELECTOR.status + word(remote.id) }, 'latest'])) as string))).toBe(STATUS.Review);
+    expect(Number(BigInt((await call(stack.url, 'eth_call', [{ to: remote.gate, data: SELECTOR.status + word(remote.id) }, 'latest'])) as string))).toBe(STATUS.Settled);
 
     const { text } = await insight(stack.watched);
-    expect(text).toContain('Confirmed findings: 5');
-    expect(text).toContain(`Held for open findings: 1,500 ${asset}`);
+    expect(text).toContain('Bounties paid: 2');
+    expect(text).toContain(`Total: 20,000 ${asset}`);
   });
 
-  it('counts a finding from replay to settlement and no other', async () => {
+  it('counts no finding before it is paid', async () => {
     // One client, its own bounty table, and a finding in each status settlement does not reach:
-    // expired, waiting for its Checkers, confirmed and unrated, disputed. Its pot also holds the lock
-    // of the finding on the address it registered on another chain.
+    // expired, waiting for its Checkers, confirmed and unrated, disputed. Its pot has also paid the
+    // finding on the address it registered on another chain.
     const { text } = await insight(stack.busy);
     expect(text).toEqual([
       'Watched by Sapper',
@@ -205,24 +209,98 @@ describe('transaction insight', () => {
       expect.stringMatching(/^Watched since: \d{1,2} [A-Z][a-z]{2} \d{4}$/u),
       `Opted in by: ${stack.busyClient.toLowerCase()}`,
       'Bounty pot',
-      `Available: 19,000 ${asset}`,
-      `Held for open findings: 31,000 ${asset}`,
+      `Total: 49,000 ${asset}`,
       'Bounty per finding',
       `Critical: 20,000 ${asset}`,
       `High: 5,000 ${asset}`,
       `Medium: 1,000 ${asset}`,
       `Low: 100 ${asset}`,
-      "Paid at the finding's severity, up to the available balance.",
-      'Confirmed findings: 2',
+      "Paid at the finding's severity, up to what the pot holds.",
       'Bounties paid: 0',
       'Watched means Sapper monitors this contract and its owner funds bounties. It is not a safety rating or an audit. How Sapper works',
     ]);
   });
 
+  it('renders the same panel through a claim\'s life until it is paid', async () => {
+    const { url } = stack;
+    const l = stack.lifecycle;
+    const [first, second] = l.claims;
+    const pot = DEPLOYMENT.contracts.SapperBountyPot;
+    const send = (from: string, to: string, abi: Abi, functionName: string, args: unknown[]) =>
+      transact(url, from, to, encodeFunctionData({ abi, functionName, args } as never));
+    const read = async <T,>(to: string, abi: Abi, functionName: string, args: unknown[]) =>
+      decodeFunctionResult({ abi, functionName, data: (await call(url, 'eth_call', [{ to, data: encodeFunctionData({ abi, functionName, args } as never) }, 'latest'])) as Hex } as never) as T;
+    const balances = async () => [
+      await read<bigint>(pot, l.abi.pot, 'unlockedBalance', [l.client]),
+      await read<bigint>(pot, l.abi.pot, 'lockedBalance', [l.client]),
+    ];
+    const status = (id: Hex) => read<number>(l.gate, l.abi.gate, 'status', [id]);
+    const claim = async (id: Hex) =>
+      send(l.keeper, l.gate, l.abi.gate, 'claim', [id, l.target, BigInt(chainId), BigInt((await call(url, 'eth_blockNumber', [])) as string), keccak256(toHex(`bundle ${id}`)), l.breaker, 0n, 0]);
+    const usd = (n: number) => BigInt(n) * 1_000_000n;
+
+    const snapshot = (await call(url, 'evm_snapshot', [])) as string;
+    try {
+      const before = await insight(l.target);
+      expect(before.text).toEqual(expect.arrayContaining([`Total: 6,000 ${asset}`, 'Bounties paid: 0']));
+      expect(await balances()).toEqual([usd(6_000), 0n]);
+      const unchanged = async (point: string, unlocked: number, locked: number) => {
+        expect([point, await balances()]).toEqual([point, [usd(unlocked), usd(locked)]]);
+        expect([point, (await insight(l.target)).content]).toEqual([point, before.content]);
+      };
+
+      // The claim locks the Critical price, capped at what is unlocked: all of it.
+      await claim(first);
+      expect(await status(first)).toBe(STATUS.Claimed);
+      await unchanged('claimed', 0, 6_000);
+
+      // The round is drawn from the next block's seed; the drawn Checkers commit, reveal and agree.
+      await call(url, 'evm_mine', []);
+      await send(l.holder, l.net, l.abi.net, 'draw', [first]);
+      const { assigned } = await read<{ assigned: Hex[] }>(l.net, l.abi.net, 'round', [first]);
+      const result = keccak256(toHex('result lifecycle'));
+      const salt = keccak256(toHex('salt lifecycle'));
+      for (const checker of assigned) {
+        const commitment = keccak256(
+          encodeAbiParameters(parseAbiParameters('bytes32, address, bool, bytes32, bytes32'), [first, checker, true, result, salt]),
+        );
+        await send(checker, l.net, l.abi.net, 'commit', [first, commitment]);
+      }
+      for (const checker of assigned) await send(checker, l.net, l.abi.net, 'reveal', [first, true, result, salt]);
+      await send(l.holder, l.net, l.abi.net, 'finalize', [first]);
+      expect(await status(first)).toBe(STATUS.Confirmed);
+      await unchanged('confirmed', 0, 6_000);
+
+      // Rated High: the lock drops to the High price and the rest returns to unlocked.
+      await send(l.keeper, l.gate, l.abi.gate, 'rate', [first, SEVERITY.High, keccak256(toHex('root cause lifecycle')), [l.breaker], [10_000]]);
+      expect(await status(first)).toBe(STATUS.Review);
+      await unchanged('rated', 3_500, 2_500);
+
+      // A second claim locks what is left, is never replayed, and is refunded once its rating window ends.
+      await claim(second);
+      await unchanged('second claim', 0, 6_000);
+      await call(url, 'evm_increaseTime', [8 * 86_400]);
+      await call(url, 'evm_mine', []);
+      await send(l.holder, pot, l.abi.pot, 'reclaimExpired', [second]);
+      expect(await status(second)).toBe(STATUS.Expired);
+      await unchanged('expired', 3_500, 2_500);
+
+      // Only settlement moves the panel: the pot pays the High price and the paid count goes up.
+      await send(l.holder, pot, l.abi.pot, 'settle', [first]);
+      expect(await status(first)).toBe(STATUS.Settled);
+      expect(await balances()).toEqual([usd(3_500), 0n]);
+      const moved: Record<string, string> = { [`Total: 6,000 ${asset}`]: `Total: 3,500 ${asset}`, 'Bounties paid: 0': 'Bounties paid: 1' };
+      expect((await insight(l.target)).text).toEqual(before.text.map((line) => moved[line] ?? line));
+    } finally {
+      await call(url, 'evm_revert', [snapshot]);
+    }
+    expect(await balances()).toEqual([usd(6_000), 0n]);
+  });
+
   it('shows no partial count when the gate history is unreadable after a switch', async () => {
     const { text } = await insight(stack.watched, { refuseTopics: [TOPIC.gateSet] });
-    expect(text).toContain(`Available: 18,500 ${asset}`);
-    expect(text).toContain('Findings: Unavailable');
+    expect(text).toContain(`Total: 20,000 ${asset}`);
+    expect(text).toContain('Bounties paid: Unavailable');
   });
 
   it('flags a pot whose settlement contract has paused new findings', async () => {

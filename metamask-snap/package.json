@@ -1,7 +1,7 @@
 {
   "name": "@sapper-agents/snap",
-  "version": "0.1.1",
-  "description": "See in MetaMask whether an Elysium contract is watched by Sapper and what its bounty pot holds.",
+  "version": "0.2.0",
+  "description": "See in MetaMask whether an Elysium contract is watched by Sapper and what its bounty pot holds, and read Hyperliquid signature requests and CoreWriter actions in plain words.",
   "homepage": "https://sapperagents.com",
   "repository": {
     "type": "git",
@@ -16,7 +16,10 @@
     "metamask",
     "snap",
     "transaction-insight",
+    "signature-insight",
     "elysium",
+    "hyperliquid",
+    "hyperevm",
     "sapper"
   ],
   "main": "./dist/bundle.js",
@@ -34,9 +37,10 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest",
     "test:robinhood": "node scripts/test-robinhood.mjs",
-    "screenshots": "npm run build && SNAP_UI_DIR=/tmp/sapper-snap-ui NODE_OPTIONS=--experimental-vm-modules jest --selectProjects snap -t 'insight screens' && node scripts/screenshots.mjs /tmp/sapper-snap-ui screenshots /tmp/sapper-snap-panel.png",
+    "screenshots": "npm run build && rm -rf /tmp/sapper-snap-ui && SNAP_UI_DIR=/tmp/sapper-snap-ui NODE_OPTIONS=--experimental-vm-modules jest --selectProjects snap -t 'insight screens' && node scripts/screenshots.mjs /tmp/sapper-snap-ui/watch screenshots /tmp/sapper-snap-panel.png && node scripts/screenshots.mjs /tmp/sapper-snap-ui/hyperliquid screenshots",
     "inspect": "bun scripts/inspect.ts",
-    "prepack": "node scripts/sync-deployment.mjs --release && mm-snap build"
+    "prepack": "node scripts/sync-deployment.mjs --release && mm-snap build",
+    "explain": "bun scripts/explain.ts"
   },
   "dependencies": {
     "@metamask/snaps-sdk": "12.1.0"

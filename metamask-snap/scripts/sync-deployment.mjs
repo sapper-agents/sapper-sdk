@@ -151,9 +151,9 @@ const pretty = (value) => `${JSON.stringify(value, null, 2)}\n`;
 function outputs(h) {
   const at = (name) => join(PACKAGE, name);
   const manifest = json(at('snap.manifest.json'));
-  manifest.description = `Shows whether ${h.contract} you are about to use is watched by Sapper, and what its bounty pot holds.`;
+  manifest.description = `Shows whether ${h.contract} you are about to use is watched by Sapper and what its bounty pot holds, and explains Hyperliquid signature requests and CoreWriter actions in plain words.`;
   const pkg = json(at('package.json'));
-  pkg.description = `See in MetaMask whether ${h.contract} is watched by Sapper and what its bounty pot holds.`;
+  pkg.description = `See in MetaMask whether ${h.contract} is watched by Sapper and what its bounty pot holds, and read Hyperliquid signature requests and CoreWriter actions in plain words.`;
   const keywords = new Set(Object.values(HOMES).map((home) => home.keyword));
   pkg.keywords = pkg.keywords.map((k) => (keywords.has(k) ? h.keyword : k));
   const readme = readFileSync(at('scripts/readme.template.md'), 'utf8')

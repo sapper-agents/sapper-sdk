@@ -63,7 +63,8 @@ const SAFE_OWNERS = [11, 12, 13];
 const JOBS_PROVIDER = 14;
 const BUSY_CLIENT = 15;
 const ATTESTER = 16;
-const ACCOUNTS = 17;
+const LOCK_CLIENT = 17;
+const ACCOUNTS = 18;
 
 export const SEVERITY = { Low: 0, Medium: 1, High: 2, Critical: 3 } as const;
 // SapperSettlementGate.Status, in the order the contract declares it.
@@ -100,6 +101,19 @@ export type Stack = {
   busyClient: Address;
   // The chain on which the busy client also registered the watched contract's address.
   remoteChainId: number;
+  // A contract funded below its Critical price, with two Breaker bonds already posted on the current
+  // gate, and what a test needs to take both claims through their life with real calls.
+  lifecycle: {
+    target: Address;
+    client: Address;
+    gate: Address;
+    net: Address;
+    claims: [Hex, Hex];
+    keeper: Address;
+    breaker: Address;
+    holder: Address;
+    abi: { gate: Abi; net: Abi; pot: Abi };
+  };
   findings: { label: string; gate: Address; id: Hex; status: number }[];
   interface: Interface;
 };
@@ -217,7 +231,7 @@ function connect(url: string, chainId: number) {
 async function launch<T>(chainId: number, genesisBlock: number, keep: boolean, run: (c: Local, contracts: string) => Promise<T>) {
   const contracts = scratchContracts();
   // Anvil counts on from the genesis timestamp; this lands the last block about an hour before now.
-  const genesisTime = Math.floor(Date.now() / 1000) - (17 * DAY + 3 * 3600);
+  const genesisTime = Math.floor(Date.now() / 1000) - (21 * DAY + 3 * 3600);
   const genesis = join(contracts, 'genesis.json');
   writeFileSync(
     genesis,
@@ -565,6 +579,15 @@ async function populate(c: Local, root: string, suite: Suite): Promise<Omit<Stac
   const third = await moveTo();
   await finding('6', watched, { on: third, claimed: SEVERITY.Medium, rated: SEVERITY.Medium });
 
+  const lockable = await vault(LOCK_CLIENT, false);
+  await optIn(LOCK_CLIENT, lockable);
+  await fund(LOCK_CLIENT, 6_000n * UNIT);
+  const lifecycleClaims = [keccak256(toHex('finding lifecycle')), keccak256(toHex('finding lifecycle expired'))] as [Hex, Hex];
+  const lifecycleBond = await c.read<bigint>(third.gate, abi.gate, 'bondFor', [SEVERITY.Critical]);
+  await pay(suite.stake, breaker, 2n * lifecycleBond);
+  await c.send(BREAKER, suite.stake, erc20Abi, 'approve', [third.gate, 2n * lifecycleBond]);
+  for (const id of lifecycleClaims) await c.send(BREAKER, third.gate, abi.gate, 'postBond', [id, SEVERITY.Critical]);
+
   // The busy client's open findings: one waiting for its Checkers, one confirmed and not yet rated,
   // one rated below its claim and then disputed. Every staked Checker replayed that one, so no vote
   // can form and it waits for the resolver.
@@ -575,7 +598,7 @@ async function populate(c: Local, root: string, suite: Suite): Promise<Omit<Stac
   closed(disputed, STATUS.Disputed);
 
   // The same client registers the watched contract's address on another chain, through the attester,
-  // and a finding there is confirmed. It is another contract: the watched one's record must not count it.
+  // and a finding there is paid. It is another contract: the watched one's record must not count it.
   const deadline = 2n ** 62n;
   const signature = await account(ATTESTER).signTypedData({
     domain: { name: 'SapperScope', version: '1', chainId: c.chain.id, verifyingContract: scope },
@@ -593,7 +616,7 @@ async function populate(c: Local, root: string, suite: Suite): Promise<Omit<Stac
   });
   const proof = encodeAbiParameters([{ type: 'uint64' }, { type: 'bytes' }], [deadline, signature]);
   await c.send(BUSY_CLIENT, scope, abi.scope, 'optIn', [watched, BigInt(remoteChainId), rules, account(BUSY_CLIENT).address, proof]);
-  await finding('remote', watched, { on: third, claimed: SEVERITY.Medium, rated: SEVERITY.Medium, chain: BigInt(remoteChainId) });
+  await settle(await finding('remote', watched, { on: third, claimed: SEVERITY.Medium, rated: SEVERITY.Medium, chain: BigInt(remoteChainId) }));
 
   const emptyPot = await vault(EMPTY_CLIENT, false);
   await optIn(EMPTY_CLIENT, emptyPot);
@@ -619,6 +642,17 @@ async function populate(c: Local, root: string, suite: Suite): Promise<Omit<Stac
     busy,
     busyClient: account(BUSY_CLIENT).address,
     remoteChainId,
+    lifecycle: {
+      target: lockable,
+      client: account(LOCK_CLIENT).address,
+      gate: third.gate,
+      net: third.net,
+      claims: lifecycleClaims,
+      keeper: account(KEEPER).address,
+      breaker,
+      holder: account(HOLDER).address,
+      abi,
+    },
     findings,
   };
 }
