@@ -225,8 +225,8 @@ test("a bundle that reproduces measures to its pinned result hash", async () => 
   expect(resultHash(m)).toBe("0x44d8ae8b1e7fe182fc88d5f24407cbefd7e2b46897d8453b99685d015c4e44a4");
 }, 60_000);
 
-test("forks of HyperEVM and its testnet take the 30M block gas limit, and a fork of the wrong chain is refused", async () => {
-  for (const chainId of [998, 999]) {
+test("HyperEVM and Scroll forks take 30M gas, and a fork of the wrong chain is refused", async () => {
+  for (const chainId of [998, 999, 534352]) {
     const upstream = await startAnvil(["--chain-id", String(chainId), "--gas-limit", "2000000"]);
     try {
       await createTestClient({ mode: "anvil", transport: http(upstream.url) }).mine({ blocks: 3 });
@@ -248,10 +248,9 @@ test("forks of HyperEVM and its testnet take the 30M block gas limit, and a fork
   await expect(fork({ upstream: url, block: 1, chainId: 999 })).rejects.toThrow("upstream RPC serves chain 4663, the fork needs chain 999");
 }, 60_000);
 
-// The engine is sapper-replay's, changed only there: each file is the blob that repository holds at 618eace, as
-// `git ls-tree 618eace src/` lists it. index.ts is the kit's own, exporting what the kit vendors.
+// Each engine file is pinned to sapper-replay 7be0960. index.ts is the kit's own export list.
 const ENGINE: Record<string, string> = {
-  "anvil.ts": "c86507323355b8f7cfd2b305fc828522c737c081",
+  "anvil.ts": "8d3e28bf9a21f7840d8a3724a295245a5dd42db4",
   "bundle.ts": "63a6b0926b0a72775ba44e0b171bc1cc8b809cae",
   "commitment.ts": "fe8065f66fc4f344a3fa7742e6da0a44a569ad82",
   "hypercore.ts": "e9cafad101ec5409161c6f65f6542fc2bd54f7f9",
@@ -264,7 +263,7 @@ const ENGINE: Record<string, string> = {
   "v4/artifacts.json": "c5e90571680828eee71f5bf184b684b901d9ab26",
 };
 
-test("the vendored engine is sapper-replay 618eace's, file for file", async () => {
+test("the vendored engine is sapper-replay 7be0960's, file for file", async () => {
   const dir = new URL("../src/replay/", import.meta.url);
   const blob = (bytes: Uint8Array) => new Bun.CryptoHasher("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
   const files = [...new Bun.Glob("**/*").scanSync(dir.pathname)].filter((f) => f !== "index.ts").sort();
@@ -274,7 +273,7 @@ test("the vendored engine is sapper-replay 618eace's, file for file", async () =
 
 // Result hashes depend on the block gas limit and on how anvil executes and mines, so every Checker forks alike.
 test("forks use the engine's gas limits and need its anvil release, which this machine runs", async () => {
-  expect(FORK_GAS_LIMITS).toEqual({ 998: 30_000_000, 999: 30_000_000 });
+  expect(FORK_GAS_LIMITS).toEqual({ 998: 30_000_000, 999: 30_000_000, 534352: 30_000_000 });
   expect(ANVIL_VERSION).toBe("1.8.1");
   await assertAnvil();
 });
