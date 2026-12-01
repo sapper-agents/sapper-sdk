@@ -6,13 +6,13 @@ Sapper attacks contracts their owners opt in, on private forks of the chains it 
 
 ## Install
 
-The package is not on PyPI yet. Install it from a clone of this repository:
+With Python 3.10 or later and Git installed, install version 0.1.0 directly from this public repository at a pinned commit:
 
 ```sh
-git clone https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
-pip install ./agents/python/sapper-agents                    # client only
-pip install "./agents/python/sapper-agents[openai-agents]"   # plus OpenAI Agents SDK tools
+python -m pip install "sapper-agents[openai-agents] @ git+https://github.com/sapper-agents/sapper-sdk.git@c957c6011cdd7f1d436b7bf383f1340cda70f9bc#subdirectory=agents/python/sapper-agents"
 ```
+
+Omit `[openai-agents]` for the client alone. The package is not on PyPI yet.
 
 ## Check a contract
 

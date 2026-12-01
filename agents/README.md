@@ -2,15 +2,25 @@
 
 Packages that let agents check a contract with Sapper before they touch it, and buy one-off scans of contracts their own wallet controls.
 
-The TypeScript packages install from npm. The Python packages are not on PyPI yet; each one's README shows how to install it from a clone of this repository.
+The TypeScript packages install from npm. The Python packages install directly from this public repository at the pinned commit below. They are not on PyPI yet.
 
-| Package | Registry | Framework |
+| Package | Distribution | Framework |
 | --- | --- | --- |
 | `typescript/client` | npm `@sapper-agents/client` | Core client; OpenAI Agents SDK tools at `@sapper-agents/client/openai-agents` |
 | `typescript/agentkit` | npm `@sapper-agents/agentkit` | Coinbase AgentKit action provider |
 | `typescript/plugin-sapper` | npm `@sapper-agents/plugin-sapper` | ElizaOS plugin |
-| `python/sapper-agents` | PyPI `sapper-agents` | Core client; OpenAI Agents SDK tools at `sapper_agents.openai_agents` |
-| `python/langchain-sapper` | PyPI `langchain-sapper` | LangChain tools and toolkit |
+| `python/sapper-agents` | GitHub source `sapper-agents` | Core client; OpenAI Agents SDK tools at `sapper_agents.openai_agents` |
+| `python/langchain-sapper` | GitHub source `langchain-sapper` | LangChain tools and toolkit |
+
+With Python 3.10 or later and Git installed, install both Python packages in one command:
+
+```sh
+python -m pip install \
+  "sapper-agents[openai-agents] @ git+https://github.com/sapper-agents/sapper-sdk.git@c957c6011cdd7f1d436b7bf383f1340cda70f9bc#subdirectory=agents/python/sapper-agents" \
+  "langchain-sapper @ git+https://github.com/sapper-agents/sapper-sdk.git@c957c6011cdd7f1d436b7bf383f1340cda70f9bc#subdirectory=agents/python/langchain-sapper"
+```
+
+This installs version 0.1.0 of each package from the checked commit. Install both together so LangChain's client dependency resolves from GitHub too. Omit `[openai-agents]` if you do not need the OpenAI adapter.
 
 Every adapter calls one of two clients, so the tools read alike in every framework: a free status check, a paid scan for contracts the wallet controls, and a free result check that returns found or not found and the severity.
 

@@ -6,16 +6,16 @@ Sapper attacks contracts their owners opt in, on private forks of the chains it 
 
 ## Install
 
-`langchain-sapper` and the client it is built on, `sapper-agents`, are not on PyPI yet. Install both from a clone of this repository, `sapper-agents` first:
+With Python 3.10 or later and Git installed, install version 0.1.0 of both packages directly from this public repository at a pinned commit:
 
 ```sh
-git clone https://github.com/sapper-agents/sapper-sdk.git && cd sapper-sdk
-pip install ./agents/python/sapper-agents
-pip install ./agents/python/langchain-sapper
-pip install langchain langchain-anthropic
+python -m pip install \
+  "sapper-agents @ git+https://github.com/sapper-agents/sapper-sdk.git@c957c6011cdd7f1d436b7bf383f1340cda70f9bc#subdirectory=agents/python/sapper-agents" \
+  "langchain-sapper @ git+https://github.com/sapper-agents/sapper-sdk.git@c957c6011cdd7f1d436b7bf383f1340cda70f9bc#subdirectory=agents/python/langchain-sapper"
+python -m pip install langchain langchain-anthropic
 ```
 
-`langchain` and `langchain-anthropic` run the agent below on Claude; the toolkit itself needs only `langchain-sapper`.
+Install both Sapper packages in the same command so the client dependency resolves from GitHub. They are not on PyPI yet. `langchain` and `langchain-anthropic` run the agent below on Claude; the toolkit itself needs only `langchain-sapper` and its client dependency.
 
 ## Tools
 

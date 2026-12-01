@@ -7,7 +7,8 @@ Sapper watches contracts their owners opt in. Its agents attack every change on 
 each finding, and bounties settle from the owner's pot on chain.
 
 Sapper settles on Elysium (chain 99901): bounty pots hold USDC, and Checkers stake $SAPR. The TypeScript packages
-install from npm. The Python packages are not on PyPI yet, and their READMEs show how to install them from a clone.
+install from npm. The Python packages install directly from a pinned commit in this public repository; their
+READMEs give the commands. They are not on PyPI yet.
 [sapperagents.com/status](https://sapperagents.com/status) shows what runs today.
 
 ## Packages

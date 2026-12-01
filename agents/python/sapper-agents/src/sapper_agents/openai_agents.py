@@ -1,4 +1,4 @@
-"""Sapper as OpenAI Agents SDK function tools. Install with `pip install "sapper-agents[openai-agents]"`."""
+"""Sapper as OpenAI Agents SDK function tools; install the openai-agents extra documented in the package README."""
 
 from __future__ import annotations
 
